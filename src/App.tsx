@@ -78,16 +78,21 @@ export default function App() {
   const saveFailed = store.saveFailed || cards.saveFailed || mock.saveFailed
 
   return (
-    <div className="min-h-dvh pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-6">
-      <header className="sticky top-0 z-20 h-12 border-b bg-surface">
+    <div className="min-h-dvh pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-6">
+      <header className="sticky top-0 z-20 h-14 border-b border-line/70 bg-surface/82 backdrop-blur-xl">
         <div className="mx-auto flex h-full max-w-6xl items-center gap-2 px-3 whitespace-nowrap md:px-4">
-          <div className="flex items-center gap-1.5 font-bold">
-            <ClipboardCheck size={20} aria-hidden className="shrink-0 text-accent" />
+          <div className="flex items-center gap-2 text-[17px] font-bold tracking-tight">
+            <span
+              aria-hidden
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#3182F6] to-[#1B64DA] text-white shadow-[0_4px_10px_-3px_rgba(49,130,246,0.55)]"
+            >
+              <ClipboardCheck size={18} strokeWidth={2.4} />
+            </span>
             <span>
               정처기 실기<span className="hidden lg:inline"> 합격 트레이너</span>
             </span>
           </div>
-          <nav aria-label="주 메뉴" className="mx-auto hidden h-full md:flex">
+          <nav aria-label="주 메뉴" className="mx-auto hidden items-center gap-0.5 md:flex">
             {TABS.map((tab) => (
               <button
                 key={tab.id}
@@ -95,10 +100,10 @@ export default function App() {
                 aria-current={view === tab.id ? 'page' : undefined}
                 onClick={() => selectTab(tab.id)}
                 className={cx(
-                  'border-b-2 px-3 text-sm transition-colors',
+                  'h-9 rounded-full px-3 text-sm transition-colors duration-150 lg:px-4',
                   view === tab.id
-                    ? 'border-accent font-semibold text-ink'
-                    : 'border-transparent text-muted hover:text-ink',
+                    ? 'bg-sunken/90 font-semibold text-ink inset-ring inset-ring-line'
+                    : 'font-medium text-muted hover:bg-sunken/60 hover:text-ink',
                 )}
               >
                 {tab.label}
@@ -108,7 +113,7 @@ export default function App() {
           </nav>
           <span
             className={cx(
-              'ml-auto rounded-md px-2 py-1 text-xs font-semibold tabular-nums md:ml-0',
+              'ml-auto rounded-full px-2.5 py-1 text-xs font-bold tabular-nums md:ml-0',
               estimate.passed ? 'bg-ok-soft text-ok' : 'bg-accent-soft text-accent',
             )}
           >
@@ -201,7 +206,7 @@ export default function App() {
 
       <nav
         aria-label="주 메뉴"
-        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-line/70 bg-surface/88 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
       >
         {TABS.map((tab) => (
           <button
@@ -210,14 +215,19 @@ export default function App() {
             aria-current={view === tab.id ? 'page' : undefined}
             onClick={() => selectTab(tab.id)}
             className={cx(
-              'flex h-14 flex-col items-center justify-center gap-0.5 text-xs whitespace-nowrap',
-              view === tab.id ? 'font-semibold text-accent' : 'text-muted',
+              'flex h-15 flex-col items-center justify-center gap-0.5 text-xs whitespace-nowrap transition-transform duration-150 active:scale-95',
+              view === tab.id ? 'font-bold text-accent' : 'font-medium text-muted',
             )}
           >
-            <span className="relative">
-              <tab.icon size={20} aria-hidden />
+            <span
+              className={cx(
+                'relative rounded-full px-3.5 py-1 transition-colors duration-150',
+                view === tab.id && 'bg-accent-soft',
+              )}
+            >
+              <tab.icon size={20} strokeWidth={view === tab.id ? 2.4 : 2} aria-hidden />
               {tab.id === 'mock' && mock.session && (
-                <span className="absolute -top-1 -right-2">
+                <span className="absolute -top-1 right-1.5">
                   <InProgressDot />
                 </span>
               )}
@@ -235,7 +245,7 @@ function InProgressDot() {
     <span
       role="img"
       aria-label="진행 중"
-      className="ml-1 inline-block size-1.5 rounded-full bg-bad align-middle"
+      className="ml-1 inline-block size-1.5 rounded-full bg-bad-fill align-middle"
     />
   )
 }

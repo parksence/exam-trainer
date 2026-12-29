@@ -2,76 +2,119 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * *-fill은 채움, 강조선, 막대에 쓰는 선명한 색이고, 이름만 있는 색은 글자와 아이콘용이다.
+ * 글자색은 surface, sunken, 같은 계열 soft 배경에서 모두 4.5:1 이상이 되도록 더 진하게 잡았다.
+ */
 :root {
   color-scheme: light;
-  --c-canvas: #f4f5f7;
+  --c-canvas: #f3f5f8;
   --c-surface: #ffffff;
-  --c-sunken: #eef0f3;
-  --c-line: #d9dde3;
-  --c-control: #878f9c;
-  --c-ink: #1b2027;
-  --c-muted: #59626f;
-  --c-accent: #2456c7;
-  --c-accent-solid: #2456c7;
-  --c-accent-soft: #e6edfb;
-  --c-ok: #166c37;
-  --c-ok-soft: #e2f3e8;
-  --c-bad: #b3261e;
-  --c-bad-soft: #fbe9e7;
-  --c-warn: #855000;
-  --c-warn-soft: #fcf0d9;
+  --c-raised: #ffffff;
+  --c-sunken: #f2f4f6;
+  --c-line: rgba(15, 23, 42, 0.06);
+  --c-control: rgba(15, 23, 42, 0.14);
+  --c-ink: #191f28;
+  --c-sub: #4e5968;
+  --c-muted: #5f6b7a;
+  --c-faint: #8b95a1;
+  --c-accent: #1b64da;
+  --c-accent-fill: #3182f6;
+  --c-accent-solid: #1f6fe5;
+  --c-accent-solid-hover: #1b64da;
+  --c-accent-soft: #e8f3ff;
+  --c-ok: #047857;
+  --c-ok-fill: #059669;
+  --c-ok-soft: #e6f9f1;
+  --c-bad: #d11340;
+  --c-bad-fill: #e11d48;
+  --c-bad-soft: #fff0f2;
+  --c-warn: #a84d06;
+  --c-warn-fill: #d97706;
+  --c-warn-soft: #fef5e7;
+  --c-violet: #7c3aed;
+  --c-violet-soft: #f3eeff;
   --c-tk-keyword: #7a2fb5;
-  --c-tk-string: #1b6e3c;
-  --c-tk-comment: #67707d;
+  --c-tk-string: #04724f;
+  --c-tk-comment: #5f6b7a;
   --c-tk-number: #a3470a;
+  --s-card: 0 1px 2px rgba(15, 23, 42, 0.03), 0 8px 24px -10px rgba(15, 23, 42, 0.07);
+  --s-lift: 0 2px 4px rgba(15, 23, 42, 0.04), 0 16px 32px -12px rgba(15, 23, 42, 0.14);
+  --s-pop: 0 8px 24px rgba(15, 23, 42, 0.12), 0 32px 64px -16px rgba(15, 23, 42, 0.28);
 }
 
 .dark {
   color-scheme: dark;
-  --c-canvas: #101317;
-  --c-surface: #181c22;
-  --c-sunken: #22272f;
-  --c-line: #303742;
-  --c-control: #6b7584;
-  --c-ink: #e5e8ed;
-  --c-muted: #a0a9b6;
-  --c-accent: #8fb1ff;
-  --c-accent-solid: #2f62d6;
-  --c-accent-soft: #1e2c4a;
-  --c-ok: #74d197;
-  --c-ok-soft: #17301f;
-  --c-bad: #ff9d94;
-  --c-bad-soft: #3c1d1b;
-  --c-warn: #f0bd62;
-  --c-warn-soft: #362813;
+  --c-canvas: #0b0e14;
+  --c-surface: #141922;
+  --c-raised: #2c3443;
+  --c-sunken: #1c222e;
+  --c-line: rgba(255, 255, 255, 0.07);
+  --c-control: rgba(255, 255, 255, 0.16);
+  --c-ink: #f2f4f8;
+  --c-sub: #b4bdc9;
+  --c-muted: #9aa4b2;
+  --c-faint: #6b7686;
+  --c-accent: #6aa8ff;
+  --c-accent-fill: #4b95ff;
+  --c-accent-solid: #1f6fe5;
+  --c-accent-solid-hover: #1b64da;
+  --c-accent-soft: #172947;
+  --c-ok: #34d399;
+  --c-ok-fill: #10b981;
+  --c-ok-soft: #0f2c23;
+  --c-bad: #ff8fa0;
+  --c-bad-fill: #fb7185;
+  --c-bad-soft: #391a23;
+  --c-warn: #fbbf24;
+  --c-warn-fill: #f59e0b;
+  --c-warn-soft: #33260f;
+  --c-violet: #b39dfb;
+  --c-violet-soft: #271f45;
   --c-tk-keyword: #cfa1f5;
-  --c-tk-string: #8bd3a3;
-  --c-tk-comment: #939dab;
-  --c-tk-number: #f2ae7c;
+  --c-tk-string: #7fd8b0;
+  --c-tk-comment: #9aa4b2;
+  --c-tk-number: #f5b27f;
+  --s-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px -10px rgba(0, 0, 0, 0.5);
+  --s-lift: 0 2px 4px rgba(0, 0, 0, 0.3), 0 16px 32px -12px rgba(0, 0, 0, 0.7);
+  --s-pop: 0 8px 24px rgba(0, 0, 0, 0.5), 0 32px 64px -16px rgba(0, 0, 0, 0.8);
 }
 
 @theme inline {
   --color-canvas: var(--c-canvas);
   --color-surface: var(--c-surface);
+  --color-raised: var(--c-raised);
   --color-sunken: var(--c-sunken);
   --color-line: var(--c-line);
   --color-control: var(--c-control);
   --color-ink: var(--c-ink);
+  --color-sub: var(--c-sub);
   --color-muted: var(--c-muted);
+  --color-faint: var(--c-faint);
   --color-accent: var(--c-accent);
+  --color-accent-fill: var(--c-accent-fill);
   --color-accent-solid: var(--c-accent-solid);
+  --color-accent-solid-hover: var(--c-accent-solid-hover);
   --color-accent-soft: var(--c-accent-soft);
   --color-ok: var(--c-ok);
+  --color-ok-fill: var(--c-ok-fill);
   --color-ok-soft: var(--c-ok-soft);
   --color-bad: var(--c-bad);
+  --color-bad-fill: var(--c-bad-fill);
   --color-bad-soft: var(--c-bad-soft);
   --color-warn: var(--c-warn);
+  --color-warn-fill: var(--c-warn-fill);
   --color-warn-soft: var(--c-warn-soft);
+  --color-violet: var(--c-violet);
+  --color-violet-soft: var(--c-violet-soft);
   --color-tk-keyword: var(--c-tk-keyword);
   --color-tk-string: var(--c-tk-string);
   --color-tk-comment: var(--c-tk-comment);
   --color-tk-number: var(--c-tk-number);
-  --font-sans: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR",
+  --shadow-card: var(--s-card);
+  --shadow-lift: var(--s-lift);
+  --shadow-pop: var(--s-pop);
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR",
     "Malgun Gothic", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "D2Coding", "Apple SD Gothic Neo",
     "Malgun Gothic", monospace;
@@ -86,6 +129,18 @@
     color: var(--c-ink);
     word-break: keep-all;
     overflow-wrap: anywhere;
+    letter-spacing: -0.01em;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.025em;
+  }
+  pre,
+  code,
+  textarea {
+    letter-spacing: 0;
   }
   button:not(:disabled),
   select,
@@ -93,7 +148,15 @@
     cursor: pointer;
   }
   :focus-visible {
-    outline: 2px solid var(--c-accent);
+    outline: 2px solid var(--c-accent-fill);
     outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0.01ms !important;
   }
 }

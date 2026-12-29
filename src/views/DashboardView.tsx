@@ -1,5 +1,6 @@
 import { AlertCircle, ChevronRight, RotateCcw, Target, Timer } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { CategoryIcon } from '../components/category.tsx'
 import { Badge, Button, cx, Panel, ProgressBar } from '../components/ui.tsx'
 import { CATEGORIES, CATEGORY_BY_ID } from '../data/questions/index.ts'
 import type { ExamStore } from '../hooks/useExamStore.ts'
@@ -12,6 +13,7 @@ function QuickAction({
   icon,
   title,
   detail,
+  tint,
   primary,
   disabled,
   onClick,
@@ -19,6 +21,8 @@ function QuickAction({
   icon: ReactNode
   title: string
   detail: string
+  /** 아이콘 배지 색 */
+  tint?: string
   primary?: boolean
   disabled?: boolean
   onClick: () => void
@@ -29,17 +33,24 @@ function QuickAction({
       disabled={disabled}
       onClick={onClick}
       className={cx(
-        'flex min-h-14 items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed',
+        'flex min-h-16 flex-col items-start gap-2 rounded-2xl border p-3 text-left transition-all duration-150 enabled:hover:-translate-y-0.5 enabled:active:scale-[0.985] disabled:cursor-not-allowed sm:flex-row sm:items-center',
         primary
-          ? 'border-transparent bg-accent-solid text-white hover:opacity-90'
-          : 'bg-surface enabled:hover:border-accent',
-        disabled && 'text-muted',
+          ? // 왼쪽 위 모서리만 가장 밝고, 글자가 놓이는 영역은 흰 글자와 4.5:1 이상을 유지한다.
+            'border-transparent bg-gradient-to-br from-[#3182F6] via-[#1F6FE5] via-15% to-[#1B64DA] text-white shadow-[0_8px_20px_-6px_rgba(49,130,246,0.5)]'
+          : 'bg-surface shadow-card enabled:hover:shadow-lift',
       )}
     >
-      <span className={cx('shrink-0', !primary && !disabled && 'text-accent')}>{icon}</span>
+      <span
+        className={cx(
+          'inline-flex size-10 shrink-0 items-center justify-center rounded-xl',
+          primary ? 'bg-white/20' : disabled ? 'bg-sunken text-muted' : tint,
+        )}
+      >
+        {icon}
+      </span>
       <span className="min-w-0">
-        <span className="block text-sm font-semibold">{title}</span>
-        <span className={cx('block text-xs', primary ? 'text-white/90' : 'text-muted')}>{detail}</span>
+        <span className={cx('block text-sm font-bold', disabled && 'text-muted')}>{title}</span>
+        <span className={cx('block text-xs', primary ? 'text-white' : 'text-muted')}>{detail}</span>
       </span>
     </button>
   )
@@ -47,9 +58,11 @@ function QuickAction({
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div>
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="text-base font-semibold tabular-nums">{value}</dd>
+    <div className="min-w-0 rounded-xl bg-sunken px-3 py-2 sm:min-w-28">
+      <dt className="text-xs whitespace-nowrap text-muted">{label}</dt>
+      <dd className="mt-0.5 text-[15px] font-bold tracking-tight whitespace-nowrap tabular-nums sm:text-base">
+        {value}
+      </dd>
     </div>
   )
 }
@@ -85,26 +98,31 @@ export function DashboardView({
       <h1 className="sr-only">대시보드</h1>
 
       <Panel>
-        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-xs text-muted">합격 예상 점수</p>
+            <p className="text-[13px] font-medium text-sub">합격 예상 점수</p>
             <p className="flex items-baseline gap-2">
-              <span className="text-3xl leading-tight font-bold tabular-nums">{estimate.score}</span>
+              <span className="text-4xl leading-tight font-extrabold tracking-tight tabular-nums">{estimate.score}</span>
               <span className="text-sm text-muted">/ 100점</span>
               {estimate.coverage > 0 && (
-                <Badge tone={estimate.passed ? 'ok' : 'warn'}>
+                <span
+                  className={cx(
+                    'self-center rounded-full px-2.5 py-1 text-xs font-bold',
+                    estimate.passed ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn',
+                  )}
+                >
                   {estimate.passed ? '합격권' : `합격까지 ${PASS_SCORE - estimate.score}점`}
-                </Badge>
+                </span>
               )}
             </p>
           </div>
-          <dl className="flex flex-wrap gap-x-6 gap-y-2">
+          <dl className="grid grid-cols-3 gap-2">
             <Stat label="전체 풀이율" value={`${Math.round(estimate.coverage * 100)}%`} />
             <Stat label="복습 대기" value={`${waiting}문항`} />
             <Stat label="최근 모의고사" value={last ? `${last.score}점` : '기록 없음'} />
           </dl>
         </div>
-        <div className="mt-3">
+        <div className="mt-4">
           <ProgressBar
             value={estimate.score}
             label="합격 예상 점수"
@@ -126,7 +144,7 @@ export function DashboardView({
         )}
       </Panel>
 
-      <section aria-label="빠른 학습 시작" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-label="빠른 학습 시작" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <QuickAction
           primary
           icon={<RotateCcw size={20} aria-hidden />}
@@ -135,6 +153,7 @@ export function DashboardView({
           onClick={() => onPractice({ ...DEFAULT_FILTERS, mode: 'srs' })}
         />
         <QuickAction
+          tint="bg-bad-soft text-bad"
           icon={<AlertCircle size={20} aria-hidden />}
           title="오답만 집중 풀이"
           detail={wrong > 0 ? `틀린 문제 ${wrong}문항` : '지금은 오답이 없습니다'}
@@ -142,12 +161,14 @@ export function DashboardView({
           onClick={() => onPractice({ ...DEFAULT_FILTERS, mode: 'wrong' })}
         />
         <QuickAction
+          tint="bg-violet-soft text-violet"
           icon={<Timer size={20} aria-hidden />}
           title="20문항 실전 모의고사"
           detail={examInProgress ? '진행 중인 시험 이어 풀기' : '실제 출제 비율로 응시'}
           onClick={() => onOpenMock()}
         />
         <QuickAction
+          tint="bg-warn-soft text-warn"
           icon={<Target size={20} aria-hidden />}
           title="취약 영역 바로 풀기"
           detail={CATEGORY_BY_ID[weakest].label}
@@ -156,8 +177,8 @@ export function DashboardView({
       </section>
 
       <section>
-        <h2 className="mb-2 text-sm font-semibold">영역별 현황</h2>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <h2 className="mb-2 px-1 text-[15px] font-bold">영역별 현황</h2>
+        <div className="grid gap-2.5 sm:grid-cols-2">
           {CATEGORIES.map((c) => {
             const e = estimate.categories[c.id]
             return (
@@ -165,27 +186,30 @@ export function DashboardView({
                 key={c.id}
                 type="button"
                 onClick={() => onPractice({ ...DEFAULT_FILTERS, mode: 'all', category: c.id })}
-                className="rounded-lg border bg-surface p-3 text-left transition-colors hover:border-accent"
+                className="group flex items-center gap-3 rounded-2xl border bg-surface p-3.5 text-left shadow-card transition-all duration-150 hover:shadow-lift active:scale-[0.985]"
               >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold">{c.label}</span>
-                  <span className="flex items-center text-sm tabular-nums">
-                    <span className="font-semibold">{e.points}</span>
-                    <span className="text-muted">&nbsp;/ {e.maxPoints}점</span>
-                    <ChevronRight size={16} aria-hidden className="ml-1 text-muted" />
+                <CategoryIcon id={c.id} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-[15px] font-bold">{c.label}</span>
+                    <span className="flex items-center text-sm tabular-nums">
+                      <span className="text-base font-bold tracking-tight">{e.points}</span>
+                      <span className="text-muted">&nbsp;/ {e.maxPoints}점</span>
+                      <ChevronRight size={16} aria-hidden className="ml-1 text-muted transition-transform duration-150 group-hover:translate-x-0.5" />
+                    </span>
                   </span>
-                </span>
-                <span className="mt-2 mb-1.5 block">
-                  <ProgressBar
-                    value={e.total === 0 ? 0 : (e.attempted / e.total) * 100}
-                    label={`${c.label} 풀이 진행률`}
-                  />
-                </span>
-                <span className="flex justify-between gap-2 text-xs text-muted tabular-nums">
-                  <span>
-                    풀이 {e.attempted} / {e.total}
+                  <span className="mt-1.5 mb-1.5 block">
+                    <ProgressBar
+                      value={e.total === 0 ? 0 : (e.attempted / e.total) * 100}
+                      label={`${c.label} 풀이 진행률`}
+                    />
                   </span>
-                  <span>예상 정답률 {Math.round(e.rate * 100)}%</span>
+                  <span className="flex justify-between gap-2 text-xs text-muted tabular-nums">
+                    <span>
+                      풀이 {e.attempted} / {e.total}
+                    </span>
+                    <span>예상 정답률 {Math.round(e.rate * 100)}%</span>
+                  </span>
                 </span>
               </button>
             )
@@ -194,7 +218,7 @@ export function DashboardView({
       </section>
 
       <section>
-        <h2 className="mb-2 text-sm font-semibold">최근 모의고사</h2>
+        <h2 className="mb-2 px-1 text-[15px] font-bold">최근 모의고사</h2>
         {history.length === 0 ? (
           <Panel className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-muted">아직 응시한 모의고사가 없습니다.</p>
@@ -216,15 +240,15 @@ export function MockHistory({
   onSelect: (id: string) => void
 }) {
   return (
-    <ul className="divide-y overflow-hidden rounded-lg border bg-surface">
+    <ul className="divide-y overflow-hidden rounded-2xl border bg-surface shadow-card">
       {records.map((r) => (
         <li key={r.id}>
           <button
             type="button"
             onClick={() => onSelect(r.id)}
-            className="flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left text-sm hover:bg-sunken"
+            className="flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-left text-sm transition-colors hover:bg-sunken"
           >
-            <span className="w-11 font-semibold tabular-nums">{r.score}점</span>
+            <span className="w-12 text-base font-bold tracking-tight tabular-nums">{r.score}점</span>
             <Badge tone={r.passed ? 'ok' : 'bad'}>{r.passed ? '합격' : '불합격'}</Badge>
             <span className="text-muted tabular-nums">{formatDateTime(r.completedAt)}</span>
             <span className="text-muted">{formatDuration(r.durationSec)}</span>

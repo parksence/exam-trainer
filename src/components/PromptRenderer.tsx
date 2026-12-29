@@ -7,7 +7,7 @@ export function InlineText({ text }: { text: string }) {
     if (token.type === 'strong') return <strong key={i}>{token.text}</strong>
     if (token.type === 'code') {
       return (
-        <code key={i} className="rounded bg-sunken px-1 font-mono text-[0.92em]">
+        <code key={i} className="rounded-md bg-sunken px-1 font-mono text-[0.92em]">
           {token.text}
         </code>
       )

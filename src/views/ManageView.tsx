@@ -55,7 +55,7 @@ function CustomQuestions({ store, onSolve }: { store: ExamStore; onSolve: (id: s
   return (
     <section>
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">나만의 문제 {custom.length}개</h2>
+        <h2 className="px-1 text-[15px] font-bold">나만의 문제 {custom.length}개</h2>
         <Button variant="primary" onClick={() => setEditing({})}>
           <Plus size={16} aria-hidden />새 문제 추가
         </Button>
@@ -67,16 +67,16 @@ function CustomQuestions({ store, onSolve }: { store: ExamStore; onSolve: (id: s
           </p>
         </Panel>
       ) : (
-        <ul className="divide-y rounded-lg border bg-surface">
+        <ul className="divide-y overflow-hidden rounded-2xl border bg-surface shadow-card">
           {custom.map((q) => (
-            <li key={q.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+            <li key={q.id} className="flex flex-wrap items-center gap-2 px-4 py-3">
               <div className="min-w-48 flex-1">
-                <p className="text-sm font-medium">{q.title}</p>
+                <p className="text-[15px] font-semibold">{q.title}</p>
                 <div className="mt-1 flex flex-wrap gap-1">
                   <QuestionBadges question={q} />
                 </div>
               </div>
-              <div className="flex gap-1">
+              <div className="flex gap-1.5">
                 <Button aria-label={`${q.title} 풀기`} onClick={() => onSolve(q.id)}>
                   <Play size={16} aria-hidden />
                   풀기
@@ -155,9 +155,9 @@ function BackupSection({ store }: { store: ExamStore }) {
 
   return (
     <section>
-      <h2 className="mb-2 text-sm font-semibold">데이터 백업과 복원</h2>
+      <h2 className="mb-2 px-1 text-[15px] font-bold">데이터 백업과 복원</h2>
       <Panel className="space-y-3">
-        <p className="text-sm text-muted">
+        <p className="text-sm text-sub">
           풀이 기록, 메모, 모의고사 기록, 나만의 문제가 백업됩니다. 암기 카드의 숙지 상태는 들어가지
           않습니다.
         </p>
@@ -185,7 +185,7 @@ function BackupSection({ store }: { store: ExamStore }) {
         </div>
 
         {errors.length > 0 && (
-          <div role="alert" className="rounded-md bg-bad-soft px-3 py-2 text-sm">
+          <div role="alert" className="rounded-xl bg-bad-soft px-3.5 py-2.5 text-sm">
             <p className="font-semibold text-bad">
               파일을 가져오지 않았습니다. 오류 {errors.length}건
             </p>
@@ -198,13 +198,13 @@ function BackupSection({ store }: { store: ExamStore }) {
         )}
 
         {incoming && (
-          <div className="rounded-md bg-accent-soft px-3 py-2 text-sm">
+          <div className="rounded-xl bg-accent-soft px-3.5 py-3 text-sm">
             <p className="font-semibold">{incoming.name}</p>
             <p className="mt-0.5">
               풀이 기록 {Object.keys(incoming.state.progress).length}개, 나만의 문제{' '}
               {incoming.state.customQuestions.length}개, 모의고사 {incoming.state.mockExams.length}회
             </p>
-            <p className="mt-1 text-xs text-muted">
+            <p className="mt-1 text-xs text-sub">
               병합하면 문제마다 더 최근에 푼 기록을 남깁니다. 덮어쓰면 지금 데이터가 사라집니다.
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -249,7 +249,7 @@ function ResetSection({ onReset }: { onReset: (keepCustomQuestions: boolean) => 
   const [done, setDone] = useState(false)
   return (
     <section>
-      <h2 className="mb-2 text-sm font-semibold">학습 기록 초기화</h2>
+      <h2 className="mb-2 px-1 text-[15px] font-bold">학습 기록 초기화</h2>
       <Panel>
         <fieldset>
           <legend className="sr-only">초기화 범위</legend>

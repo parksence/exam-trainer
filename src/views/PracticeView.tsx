@@ -94,7 +94,7 @@ export function PracticeView({
     <div className="space-y-3">
       <h1 className="sr-only">문제풀이</h1>
 
-      <div className="grid grid-cols-2 gap-2 md:flex md:items-center">
+      <div className="grid grid-cols-2 gap-2 rounded-2xl border bg-surface p-2.5 shadow-card md:flex md:flex-wrap md:items-center">
         <Segmented
           label="문제 목록"
           options={MODES}
@@ -169,11 +169,11 @@ export function PracticeView({
       </div>
 
       {list.length > 0 && (
-        <nav aria-label="문제 이동" ref={topRef} className="flex scroll-mt-14 items-center gap-2">
+        <nav aria-label="문제 이동" ref={topRef} className="flex scroll-mt-16 items-center gap-2">
           <Button aria-label="이전 문제" disabled={index === 0} onClick={() => move(index - 1)}>
             <ChevronLeft size={18} aria-hidden />
           </Button>
-          <Select label="문제 선택" value={index} onChange={(e) => move(Number(e.target.value))}>
+          <Select label="문제 선택" className="flex-1" value={index} onChange={(e) => move(Number(e.target.value))}>
             {list.map((q, i) => (
               <option key={q.id} value={i}>
                 {i + 1}. {q.title}
@@ -182,7 +182,7 @@ export function PracticeView({
             ))}
             {finished && <option value={index}>목록 완료</option>}
           </Select>
-          <span className="shrink-0 text-sm text-muted tabular-nums">
+          <span className="shrink-0 text-sm font-medium text-muted tabular-nums">
             {Math.min(index + 1, list.length)} / {list.length}
           </span>
           <Button aria-label="다음 문제로 이동" disabled={finished} onClick={() => move(index + 1)}>
@@ -280,7 +280,7 @@ function PracticeCard({
             <QuestionBadges question={question} />
             <Badge>{progress && progress.attempts > 0 ? `Box ${progress.box}` : '새 문제'}</Badge>
           </div>
-          <h2 className="font-semibold">{question.title}</h2>
+          <h2 className="text-lg leading-snug font-bold">{question.title}</h2>
         </div>
         <Button
           variant="ghost"
@@ -292,7 +292,7 @@ function PracticeCard({
           <Bookmark
             size={20}
             aria-hidden
-            className={cx(progress?.bookmarked && 'fill-accent text-accent')}
+            className={cx(progress?.bookmarked && 'fill-accent-fill text-accent-fill')}
           />
         </Button>
       </header>
@@ -334,7 +334,7 @@ function PracticeCard({
             {hintCount > 0 && (
               <ol className="space-y-1.5" aria-live="polite">
                 {question.hints.slice(0, hintCount).map((hint, i) => (
-                  <li key={i} className="rounded-md bg-warn-soft px-2.5 py-1.5 text-sm">
+                  <li key={i} className="rounded-xl bg-warn-soft px-3 py-2 text-sm">
                     <span className="mr-1.5 font-semibold text-warn">힌트 {i + 1}</span>
                     {hint}
                   </li>
@@ -349,19 +349,30 @@ function PracticeCard({
               tabIndex={-1}
               role="status"
               className={cx(
-                'flex scroll-mt-16 flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm outline-none',
+                'flex scroll-mt-18 flex-wrap items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm outline-none',
                 passed ? 'bg-ok-soft text-ok' : 'bg-bad-soft text-bad',
               )}
             >
-              {passed ? <Check size={18} aria-hidden /> : <X size={18} aria-hidden />}
-              <span className="font-semibold">{accepted ? '자가 정답' : passed ? '정답' : '오답'}</span>
+              <span
+                className={cx(
+                  'inline-flex size-6 items-center justify-center rounded-full text-white dark:text-canvas',
+                  passed ? 'bg-ok-fill' : 'bg-bad-fill',
+                )}
+              >
+                {passed ? (
+                  <Check size={15} strokeWidth={3} aria-hidden />
+                ) : (
+                  <X size={15} strokeWidth={3} aria-hidden />
+                )}
+              </span>
+              <span className="text-[15px] font-bold">{accepted ? '자가 정답' : passed ? '정답' : '오답'}</span>
               {accepted ? (
                 <span className="text-ink">정답으로 인정하고 기록을 고쳤습니다.</span>
               ) : (
                 !passed && <span className="text-ink">{result.feedback}</span>
               )}
             </div>
-            <AnswerCompare question={question} userAnswer={answer} />
+            <AnswerCompare question={question} userAnswer={answer} correct={passed ?? false} />
             <div className="flex flex-wrap gap-2">
               <Button variant="primary" onClick={onNext}>
                 다음 문제

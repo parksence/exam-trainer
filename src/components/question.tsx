@@ -35,7 +35,7 @@ export function QuestionSplit({
 }) {
   return (
     <div className="grid gap-4 lg:grid-cols-2 lg:gap-6">
-      <div className="min-w-0 space-y-3 self-start lg:sticky lg:top-16 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto">
+      <div className="min-w-0 space-y-3 self-start lg:sticky lg:top-18 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto">
         <PromptRenderer text={question.prompt} />
         {question.code && (
           <CodeBlock
@@ -108,19 +108,29 @@ export function AnswerInput({
 }
 
 /** 허용 정답 목록에는 채점용 표기가 있으므로 대표 정답만 보여 준다. */
-export function AnswerCompare({ question, userAnswer }: { question: Question; userAnswer: string }) {
-  const box = 'min-w-0 rounded-md bg-sunken px-2.5 py-1.5'
+export function AnswerCompare({
+  question,
+  userAnswer,
+  correct,
+}: {
+  question: Question
+  userAnswer: string
+  correct: boolean
+}) {
+  const box = 'min-w-0 rounded-xl px-3 py-2'
   return (
     <dl className="grid gap-2 sm:grid-cols-2">
-      <div className={box}>
-        <dt className="text-xs text-muted">내 답</dt>
-        <dd className="font-mono text-sm whitespace-pre-wrap">
-          {userAnswer.trim() === '' ? <span className="text-muted">미응답</span> : userAnswer}
+      <div className={cx(box, correct ? 'bg-ok-soft' : 'bg-bad-soft')}>
+        <dt className={cx('text-xs font-semibold', correct ? 'text-ok' : 'text-bad')}>내 답</dt>
+        <dd className="mt-0.5 font-mono text-sm whitespace-pre-wrap">
+          {userAnswer.trim() === '' ? <span className="text-sub">미응답</span> : userAnswer}
         </dd>
       </div>
-      <div className={box}>
-        <dt className="text-xs text-muted">정답</dt>
-        <dd className="font-mono text-sm font-semibold whitespace-pre-wrap">{question.answers[0]}</dd>
+      <div className={cx(box, 'bg-sunken')}>
+        <dt className="text-xs font-semibold text-sub">정답</dt>
+        <dd className="mt-0.5 font-mono text-sm font-semibold whitespace-pre-wrap">
+          {question.answers[0]}
+        </dd>
       </div>
     </dl>
   )
@@ -136,8 +146,8 @@ export function Explanation({
   return (
     <>
       <section>
-        <h3 className="mb-1 text-sm font-semibold">해설</h3>
-        <p className="text-[15px] leading-relaxed whitespace-pre-line">
+        <h3 className="mb-1 text-[15px] font-bold">해설</h3>
+        <p className="text-[15px] leading-relaxed whitespace-pre-line text-sub">
           <InlineText text={question.explanation} />
         </p>
       </section>

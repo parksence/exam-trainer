@@ -27,7 +27,7 @@ function Field({
 }) {
   return (
     <label className={cx('block min-w-0 text-sm', className)}>
-      <span className="mb-1 block font-medium">{label}</span>
+      <span className="mb-1 block font-semibold">{label}</span>
       {children}
       {help && <span className="mt-1 block text-xs text-muted">{help}</span>}
     </label>
@@ -82,13 +82,13 @@ export function QuestionEditor({
         }}
         className="space-y-3"
       >
-        <h2 className="font-semibold">{question ? '문제 수정' : '새 문제 추가'}</h2>
+        <h2 className="text-lg font-bold">{question ? '문제 수정' : '새 문제 추가'}</h2>
         {errors.length > 0 && (
           <div
             ref={errorRef}
             tabIndex={-1}
             role="alert"
-            className="scroll-mt-16 rounded-md bg-bad-soft px-3 py-2 text-sm outline-none"
+            className="scroll-mt-18 rounded-xl bg-bad-soft px-3.5 py-2.5 text-sm outline-none"
           >
             <p className="font-semibold text-bad">저장하지 못했습니다</p>
             <ul className="mt-1 list-disc pl-5">
@@ -270,11 +270,11 @@ export function QuestionEditor({
         </Field>
 
         <fieldset className="space-y-2">
-          <legend className="mb-1 text-sm font-medium">단계별 트레이스 (선택)</legend>
+          <legend className="mb-1 text-sm font-semibold">단계별 트레이스 (선택)</legend>
           {form.trace.map((row, i) => (
             <div
               key={i}
-              className="grid grid-cols-[4.5rem_1fr_auto] gap-2 rounded-md border p-2 md:grid-cols-[4.5rem_1fr_1.5fr_1.5fr_auto]"
+              className="grid grid-cols-[4.5rem_1fr_auto] gap-2 rounded-xl bg-sunken p-2 md:grid-cols-[4.5rem_1fr_1.5fr_1.5fr_auto]"
             >
               <input
                 type="number"

@@ -183,29 +183,36 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
               ref={cardRef}
               type="button"
               onClick={() => setFlipped(!flipped)}
-              className="flex min-h-56 w-full flex-col rounded-lg border bg-surface p-4 text-left hover:border-accent"
+              className="flex min-h-64 w-full flex-col rounded-3xl border bg-surface p-5 text-left shadow-lift transition-all duration-150 active:scale-[0.99] sm:p-6"
             >
               <span className="flex w-full flex-wrap items-center gap-1">
                 <Badge tone="accent">
                   {CATEGORY_BY_ID[card.category].label} · {SUBCATEGORY_LABELS[card.subcategory]}
                 </Badge>
                 {status && <Badge tone={STATUS_BADGE[status].tone}>{STATUS_BADGE[status].label}</Badge>}
-                <span className="ml-auto text-xs text-muted">{flipped ? '정답' : '질문'}</span>
+                <span
+                  className={cx(
+                    'ml-auto rounded-full px-2.5 py-0.5 text-xs font-bold',
+                    flipped ? 'bg-accent-solid text-white' : 'bg-sunken text-sub',
+                  )}
+                >
+                  {flipped ? '정답' : '질문'}
+                </span>
               </span>
               <span className="my-auto block w-full py-4" aria-live="polite">
                 {flipped ? (
                   <>
                     <span className="block text-sm text-muted">{card.front}</span>
-                    <span className="mt-2 block leading-relaxed">{card.back}</span>
+                    <span className="mt-2 block text-[17px] leading-relaxed font-medium">{card.back}</span>
                     {card.mnemonic && (
-                      <span className="mt-3 block rounded-md bg-warn-soft px-2.5 py-1.5 text-sm">
+                      <span className="mt-3 block rounded-xl bg-warn-soft px-3 py-2 text-sm">
                         <span className="mr-1.5 font-semibold text-warn">암기 요령</span>
                         {card.mnemonic}
                       </span>
                     )}
                   </>
                 ) : (
-                  <span className="block text-lg leading-relaxed font-semibold">{card.front}</span>
+                  <span className="block text-xl leading-normal font-bold tracking-tight">{card.front}</span>
                 )}
               </span>
               <span className="text-xs text-muted">
@@ -214,13 +221,13 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
             </button>
             {flipped ? (
               <div className="grid grid-cols-3 gap-2">
-                <Button className="text-bad!" onClick={() => rate('unknown')}>
+                <Button variant="bad" className="rounded-full!" onClick={() => rate('unknown')}>
                   몰라요
                 </Button>
-                <Button className="text-warn!" onClick={() => rate('unsure')}>
+                <Button variant="warn" className="rounded-full!" onClick={() => rate('unsure')}>
                   애매해요
                 </Button>
-                <Button className="text-ok!" onClick={() => rate('known')}>
+                <Button variant="ok" className="rounded-full!" onClick={() => rate('known')}>
                   알아요
                 </Button>
               </div>
@@ -269,7 +276,7 @@ function CheatsheetList() {
     return (
       <>
         {text.slice(0, at)}
-        <mark className="rounded-sm bg-warn-soft text-warn">{text.slice(at, at + needle.length)}</mark>
+        <mark className="rounded-sm bg-warn-soft text-warn inset-ring inset-ring-warn-fill/30">{text.slice(at, at + needle.length)}</mark>
         {text.slice(at + needle.length)}
       </>
     )
@@ -283,7 +290,7 @@ function CheatsheetList() {
           <Search
             size={16}
             aria-hidden
-            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted"
+            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
           />
           <input
             type="search"
@@ -291,7 +298,7 @@ function CheatsheetList() {
             placeholder="키워드 검색 (예: LRU, 443)"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className={cx(FIELD_CLASS, CONTROL_SIZE, 'pl-8')}
+            className={cx(FIELD_CLASS, CONTROL_SIZE, 'pl-9')}
           />
         </div>
       </div>
@@ -304,13 +311,13 @@ function CheatsheetList() {
           {sheets.map((sheet) => (
             <Panel key={sheet.id} className="mb-3 break-inside-avoid">
               <div className="flex flex-wrap items-center gap-1.5">
-                <h2 className="font-semibold">{mark(sheet.title)}</h2>
+                <h2 className="text-lg font-bold">{mark(sheet.title)}</h2>
                 <Badge tone="accent">{CATEGORY_BY_ID[sheet.category].label}</Badge>
               </div>
               <p className="mt-0.5 text-sm text-muted">{sheet.summary}</p>
               {sheet.sections.map((section) => (
                 <section key={section.heading} className="mt-3">
-                  <h3 className="mb-1 text-sm font-semibold">{mark(section.heading)}</h3>
+                  <h3 className="mb-1.5 text-sm font-bold">{mark(section.heading)}</h3>
                   {section.items && (
                     <ul className="list-disc space-y-0.5 pl-5 text-sm leading-relaxed">
                       {section.items.map((item) => (
@@ -328,8 +335,8 @@ function CheatsheetList() {
                 </section>
               ))}
               {sheet.pitfalls.length > 0 && (
-                <section className="mt-3 rounded-md bg-warn-soft px-2.5 py-2">
-                  <h3 className="flex items-center gap-1 text-sm font-semibold text-warn">
+                <section className="mt-3 rounded-r-xl rounded-l-sm border-l-[3px] border-warn-fill bg-warn-soft px-3 py-2.5">
+                  <h3 className="flex items-center gap-1 text-sm font-bold text-warn">
                     <TriangleAlert size={14} aria-hidden />
                     시험장 주의사항
                   </h3>

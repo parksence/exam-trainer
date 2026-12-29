@@ -1,5 +1,6 @@
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Flag, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { CategoryIcon } from '../components/category.tsx'
 import {
   AnswerCompare,
   AnswerInput,
@@ -68,16 +69,19 @@ function ExamStart({
   return (
     <div className="space-y-4">
       <Panel>
-        <h1 className="font-semibold">20문항 실전 모의고사</h1>
-        <p className="mt-1 text-sm text-muted">
+        <h1 className="text-lg font-bold">20문항 실전 모의고사</h1>
+        <p className="mt-1 text-sm text-sub">
           실제 출제 비율로 {EXAM_TOTAL}문항을 뽑습니다. 문항당 5점이고 {PASS_SCORE}점 이상이면
           합격입니다.
         </p>
         <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
           {CATEGORIES.map((c) => (
-            <li key={c.id} className="rounded-md bg-sunken px-2.5 py-1.5 text-sm">
-              <span className="block text-xs text-muted">{c.label}</span>
-              <span className="font-semibold">{c.examCount}문항</span>
+            <li key={c.id} className="flex items-center gap-2.5 rounded-xl bg-sunken px-2.5 py-2 text-sm">
+              <CategoryIcon id={c.id} small />
+              <span className="min-w-0">
+                <span className="block text-xs text-muted">{c.label}</span>
+                <span className="font-bold tabular-nums">{c.examCount}문항</span>
+              </span>
             </li>
           ))}
         </ul>
@@ -96,7 +100,7 @@ function ExamStart({
         </p>
       </Panel>
       <section>
-        <h2 className="mb-2 text-sm font-semibold">응시 기록</h2>
+        <h2 className="mb-2 px-1 text-[15px] font-bold">응시 기록</h2>
         {records.length === 0 ? (
           <Panel>
             <p className="text-sm text-muted">아직 응시 기록이 없습니다.</p>
@@ -120,14 +124,14 @@ function ExamClock({ session }: { session: MockSession }) {
   const deadline = deadlineOf(session)
   if (deadline === null) {
     const elapsed = Math.max(0, Math.floor((now - Date.parse(session.startedAt)) / 1000))
-    return <span className="font-mono text-sm tabular-nums">경과 {formatClock(elapsed)}</span>
+    return <span className="text-sm font-semibold tabular-nums">경과 {formatClock(elapsed)}</span>
   }
   const left = Math.max(0, Math.ceil((deadline - now) / 1000))
   return (
     <span
       role="timer"
       aria-label="남은 시간"
-      className={cx('font-mono font-semibold tabular-nums', left <= 300 && 'text-bad')}
+      className={cx('text-lg font-bold tracking-tight tabular-nums', left <= 300 && 'text-bad')}
     >
       {formatClock(left)}
     </span>
@@ -161,7 +165,7 @@ function ExamRunner({
   return (
     <div className="space-y-3">
       <h1 className="sr-only">모의고사 응시</h1>
-      <div className="sticky top-12 z-10 -mx-3 -mt-3 border-b bg-surface px-3 py-1.5 md:-mx-4 md:-mt-4 md:px-4">
+      <div className="sticky top-14 z-10 -mx-3 -mt-3 border-b bg-surface/85 px-3 backdrop-blur-md py-1.5 md:-mx-4 md:-mt-4 md:px-4">
         <div className="flex items-center gap-2">
           <ExamClock session={session} />
           <Button
@@ -198,14 +202,14 @@ function ExamRunner({
                     aria-label={`${i + 1}번, ${done ? '작성됨' : '미작성'}${flag ? ', 다시 확인' : ''}`}
                     onClick={() => move(i)}
                     className={cx(
-                      'relative min-h-11 rounded-md border text-sm tabular-nums md:min-h-9',
+                      'relative min-h-11 rounded-xl border text-sm tabular-nums transition-colors md:min-h-9',
                       flag
-                        ? 'border-warn bg-warn-soft text-warn'
+                        ? 'border-warn-fill/50 bg-warn-soft text-warn'
                         : done
                           ? 'border-transparent bg-accent-soft text-accent'
-                          : 'bg-surface text-muted',
+                          : 'border-control bg-surface text-sub',
                       done && 'font-semibold',
-                      i === current && 'ring-2 ring-accent',
+                      i === current && 'ring-2 ring-accent-fill',
                     )}
                   >
                     {i + 1}
@@ -237,13 +241,14 @@ function ExamRunner({
             <div className="mb-1 flex flex-wrap gap-1">
               <QuestionBadges question={question} />
             </div>
-            <h2 className="font-semibold">
+            <h2 className="text-lg leading-snug font-bold">
               {current + 1}. {question.title}
             </h2>
           </div>
           <Button
             aria-pressed={flagged}
-            className={cx('shrink-0', flagged && 'border-warn bg-warn-soft text-warn')}
+            variant={flagged ? 'warn' : 'secondary'}
+            className="shrink-0"
             onClick={() =>
               mock.update((s) => ({
                 flags: flagged ? s.flags.filter((f) => f !== id) : [...s.flags, id],
@@ -332,9 +337,9 @@ function ExamResult({
       <Panel>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xs text-muted">모의고사 결과 · {formatDateTime(record.completedAt)}</h1>
+            <h1 className="text-[13px] font-medium tracking-normal text-sub">모의고사 결과 · {formatDateTime(record.completedAt)}</h1>
             <p className="flex items-center gap-2" aria-live="polite">
-              <span className="text-3xl leading-tight font-bold tabular-nums">{record.score}점</span>
+              <span className="text-4xl leading-tight font-extrabold tracking-tight tabular-nums">{record.score}점</span>
               <Badge tone={record.passed ? 'ok' : 'bad'}>{record.passed ? '합격' : '불합격'}</Badge>
               <span className="text-sm text-muted">{formatDuration(record.durationSec)}</span>
             </p>
@@ -350,10 +355,13 @@ function ExamResult({
           {CATEGORIES.map((c) => {
             const s = record.categoryScores[c.id]
             return (
-              <li key={c.id} className="rounded-md bg-sunken px-2.5 py-1.5">
-                <span className="block text-xs text-muted">{c.label}</span>
-                <span className="text-sm font-semibold tabular-nums">
-                  {s.correct} / {s.total}
+              <li key={c.id} className="flex items-center gap-2.5 rounded-xl bg-sunken px-2.5 py-2">
+                <CategoryIcon id={c.id} small />
+                <span className="min-w-0">
+                  <span className="block text-xs text-muted">{c.label}</span>
+                  <span className="text-sm font-bold tabular-nums">
+                    {s.correct} / {s.total}
+                  </span>
                 </span>
               </li>
             )
@@ -366,21 +374,21 @@ function ExamResult({
           const question = store.byId.get(a.questionId)
           const open = openId === a.questionId
           return (
-            <li key={a.questionId} className="rounded-lg border bg-surface p-3">
+            <li key={a.questionId} className="rounded-2xl border bg-surface p-3.5 shadow-card">
               <div className="mb-2 flex items-center gap-2">
                 {a.isCorrect ? (
                   <Check size={18} role="img" aria-label="정답" className="shrink-0 text-ok" />
                 ) : (
                   <X size={18} role="img" aria-label="오답" className="shrink-0 text-bad" />
                 )}
-                <h2 className="min-w-0 flex-1 text-sm font-semibold">
+                <h2 className="min-w-0 flex-1 text-[15px] font-bold">
                   {i + 1}. {question?.title ?? '삭제된 문제'}
                 </h2>
                 {a.selfOverridden && <Badge tone="warn">자가 정답</Badge>}
               </div>
               {question && (
                 <>
-                  <AnswerCompare question={question} userAnswer={a.userAnswer} />
+                  <AnswerCompare question={question} userAnswer={a.userAnswer} correct={a.isCorrect} />
                   <div className="mt-2 flex flex-wrap gap-2">
                     <Button
                       aria-expanded={open}
