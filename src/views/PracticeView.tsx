@@ -1,0 +1,413 @@
+import { Bookmark, Check, ChevronLeft, ChevronRight, Lightbulb, RefreshCw, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { AnswerCompare, AnswerInput, Explanation, QuestionBadges, QuestionSplit } from '../components/question.tsx'
+import {
+  Badge,
+  Button,
+  CONTROL_SIZE,
+  cx,
+  EmptyState,
+  FIELD_CLASS,
+  Panel,
+  Segmented,
+  type SegmentOption,
+  Select,
+} from '../components/ui.tsx'
+import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
+import type { ExamStore } from '../hooks/useExamStore.ts'
+import { gradeAnswer, type GradeResult } from '../lib/grading.ts'
+import { buildPracticeList, type PracticeFilters, type PracticeMode } from '../lib/practice.ts'
+import type { Question, QuestionProgress } from '../types/exam.ts'
+
+const MODES: ReadonlyArray<SegmentOption<PracticeMode>> = [
+  { value: 'srs', label: '스마트 복습' },
+  { value: 'all', label: '전체' },
+  { value: 'wrong', label: '오답만' },
+  { value: 'bookmark', label: '북마크' },
+  { value: 'custom', label: '내 문제' },
+]
+
+const EMPTY_MESSAGES: Record<PracticeMode, string> = {
+  srs: '지금 복습할 문제가 없습니다. 전체 목록에서 더 풀어 보세요.',
+  all: '조건에 맞는 문제가 없습니다.',
+  wrong: '틀린 문제가 없습니다.',
+  bookmark: '북마크한 문제가 없습니다.',
+  custom: '직접 만든 문제가 없습니다. 내 문제 화면에서 추가할 수 있습니다.',
+}
+
+type Outcome = 'correct' | 'wrong' | 'self-correct'
+
+export function PracticeView({
+  store,
+  active,
+  initialFilters,
+  focusId,
+}: {
+  store: ExamStore
+  /** 다른 화면에 있을 때도 입력 중인 답을 유지하려고 숨긴 채로 둔다. */
+  active: boolean
+  initialFilters: PracticeFilters
+  focusId?: string
+}) {
+  const makeIds = (filters: PracticeFilters) =>
+    buildPracticeList(store.questions, store.state.progress, filters).map((q) => q.id)
+
+  const [filters, setFilters] = useState(initialFilters)
+  // 풀자마자 목록에서 사라지지 않도록 필터를 바꿀 때만 목록을 새로 만든다.
+  const [ids, setIds] = useState(() => makeIds(initialFilters))
+  const [index, setIndex] = useState(() => Math.max(0, focusId ? ids.indexOf(focusId) : 0))
+  const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({})
+  const [retry, setRetry] = useState(0)
+  const topRef = useRef<HTMLDivElement>(null)
+
+  const list = ids.flatMap((id) => store.byId.get(id) ?? [])
+  const question = list[index]
+  const finished = list.length > 0 && index >= list.length
+
+  const rebuild = (next: PracticeFilters) => {
+    setFilters(next)
+    setIds(makeIds(next))
+    setIndex(0)
+    setOutcomes({})
+  }
+  const move = (next: number) => {
+    setIndex(next)
+    if ((topRef.current?.getBoundingClientRect().top ?? 0) < 0) {
+      topRef.current?.scrollIntoView({ block: 'start' })
+    }
+  }
+
+  // 비었거나 다 푼 목록이면 화면에 돌아왔을 때 최신 진도로 다시 만든다.
+  const wasActive = useRef(active)
+  useEffect(() => {
+    if (active && !wasActive.current && !question) rebuild(filters)
+    wasActive.current = active
+  })
+
+  const mark = (q: Question) => {
+    const o = outcomes[q.id]
+    return o === undefined ? '' : o === 'wrong' ? ' (오답)' : ' (정답)'
+  }
+  const solved = Object.values(outcomes)
+
+  return (
+    <div className="space-y-3">
+      <h1 className="sr-only">문제풀이</h1>
+
+      <div className="grid grid-cols-2 gap-2 md:flex md:items-center">
+        <Segmented
+          label="문제 목록"
+          options={MODES}
+          value={filters.mode}
+          onChange={(mode) => rebuild({ ...filters, mode })}
+          className="hidden md:flex"
+        />
+        <Select
+          label="문제 목록"
+          className="md:hidden"
+          value={filters.mode}
+          onChange={(e) => rebuild({ ...filters, mode: e.target.value as PracticeMode })}
+        >
+          {MODES.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </Select>
+        <Select
+          label="영역"
+          className="md:w-auto"
+          value={filters.category}
+          onChange={(e) =>
+            rebuild({
+              ...filters,
+              category: e.target.value as PracticeFilters['category'],
+              subcategory: 'all',
+            })
+          }
+        >
+          <option value="all">모든 영역</option>
+          {CATEGORIES.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </Select>
+        <Select
+          label="세부 과목"
+          className="md:w-auto"
+          value={filters.subcategory}
+          onChange={(e) =>
+            rebuild({ ...filters, subcategory: e.target.value as PracticeFilters['subcategory'] })
+          }
+        >
+          <option value="all">모든 과목</option>
+          {(filters.category === 'all'
+            ? CATEGORIES.flatMap((c) => c.subcategories)
+            : CATEGORY_BY_ID[filters.category].subcategories
+          ).map((s) => (
+            <option key={s} value={s}>
+              {SUBCATEGORY_LABELS[s]}
+            </option>
+          ))}
+        </Select>
+        <Select
+          label="난이도"
+          className="md:w-auto"
+          value={filters.difficulty}
+          onChange={(e) =>
+            rebuild({ ...filters, difficulty: Number(e.target.value) as PracticeFilters['difficulty'] })
+          }
+        >
+          <option value={0}>모든 난이도</option>
+          {[1, 2, 3].map((d) => (
+            <option key={d} value={d}>
+              난이도 {d}
+            </option>
+          ))}
+        </Select>
+      </div>
+
+      {list.length > 0 && (
+        <nav aria-label="문제 이동" ref={topRef} className="flex scroll-mt-14 items-center gap-2">
+          <Button aria-label="이전 문제" disabled={index === 0} onClick={() => move(index - 1)}>
+            <ChevronLeft size={18} aria-hidden />
+          </Button>
+          <Select label="문제 선택" value={index} onChange={(e) => move(Number(e.target.value))}>
+            {list.map((q, i) => (
+              <option key={q.id} value={i}>
+                {i + 1}. {q.title}
+                {mark(q)}
+              </option>
+            ))}
+            {finished && <option value={index}>목록 완료</option>}
+          </Select>
+          <span className="shrink-0 text-sm text-muted tabular-nums">
+            {Math.min(index + 1, list.length)} / {list.length}
+          </span>
+          <Button aria-label="다음 문제로 이동" disabled={finished} onClick={() => move(index + 1)}>
+            <ChevronRight size={18} aria-hidden />
+          </Button>
+        </nav>
+      )}
+
+      <Panel>
+        {question ? (
+          <PracticeCard
+            key={`${question.id}:${retry}`}
+            question={question}
+            store={store}
+            onOutcome={(o) => setOutcomes((prev) => ({ ...prev, [question.id]: o }))}
+            onRetry={() => setRetry(retry + 1)}
+            onNext={() => move(index + 1)}
+          />
+        ) : finished ? (
+          <EmptyState title="목록의 마지막입니다">
+            <p className="text-sm text-muted">
+              {solved.length > 0
+                ? `${solved.length}문항을 풀어 ${solved.filter((o) => o !== 'wrong').length}문항을 맞혔습니다.`
+                : '아직 푼 문제가 없습니다.'}
+            </p>
+            <Button variant="primary" onClick={() => rebuild(filters)}>
+              <RefreshCw size={16} aria-hidden />
+              목록 새로 만들기
+            </Button>
+          </EmptyState>
+        ) : (
+          <EmptyState title={EMPTY_MESSAGES[filters.mode]}>
+            {filters.mode !== 'all' && (
+              <Button onClick={() => rebuild({ ...filters, mode: 'all' })}>전체 문제 보기</Button>
+            )}
+          </EmptyState>
+        )}
+      </Panel>
+    </div>
+  )
+}
+
+function PracticeCard({
+  question,
+  store,
+  onOutcome,
+  onRetry,
+  onNext,
+}: {
+  question: Question
+  store: ExamStore
+  onOutcome: (outcome: Outcome) => void
+  onRetry: () => void
+  onNext: () => void
+}) {
+  const progress = store.state.progress[question.id]
+  const [answer, setAnswer] = useState('')
+  const [hintCount, setHintCount] = useState(0)
+  const [result, setResult] = useState<GradeResult | null>(null)
+  const [emptyWarning, setEmptyWarning] = useState(false)
+  const [accepted, setAccepted] = useState(false)
+  const [before, setBefore] = useState<QuestionProgress>()
+  const [activeLine, setActiveLine] = useState<number>()
+  const resultRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (result) resultRef.current?.focus()
+  }, [result])
+
+  const finish = (graded: GradeResult) => {
+    const outcome = graded.isCorrect ? 'correct' : 'wrong'
+    setBefore(progress)
+    setResult(graded)
+    store.record(question.id, outcome)
+    onOutcome(outcome)
+  }
+  const submit = () => {
+    const graded = gradeAnswer(answer, question)
+    if (graded.hint === 'empty') setEmptyWarning(true)
+    else finish(graded)
+  }
+  const accept = () => {
+    store.acceptLastAttempt(question.id, before)
+    setAccepted(true)
+    onOutcome('self-correct')
+  }
+
+  const passed = result?.isCorrect || accepted
+
+  return (
+    <article>
+      <header className="mb-3 flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="mb-1 flex flex-wrap gap-1">
+            <QuestionBadges question={question} />
+            <Badge>{progress && progress.attempts > 0 ? `Box ${progress.box}` : '새 문제'}</Badge>
+          </div>
+          <h2 className="font-semibold">{question.title}</h2>
+        </div>
+        <Button
+          variant="ghost"
+          aria-label="이 문제 북마크"
+          aria-pressed={progress?.bookmarked ?? false}
+          onClick={() => store.toggleBookmark(question.id)}
+          className="shrink-0 px-2"
+        >
+          <Bookmark
+            size={20}
+            aria-hidden
+            className={cx(progress?.bookmarked && 'fill-accent text-accent')}
+          />
+        </Button>
+      </header>
+
+      <QuestionSplit question={question} activeLine={activeLine}>
+        {result === null ? (
+          <>
+            <AnswerInput
+              question={question}
+              value={answer}
+              onChange={(v) => {
+                setAnswer(v)
+                setEmptyWarning(false)
+              }}
+              onSubmit={submit}
+            />
+            {emptyWarning && (
+              <p role="alert" className="text-sm text-bad">
+                답을 입력하세요.
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" onClick={submit} className="flex-1 md:flex-none md:px-6">
+                제출
+              </Button>
+              {hintCount < 2 && (
+                <Button onClick={() => setHintCount(hintCount + 1)}>
+                  <Lightbulb size={16} aria-hidden />
+                  힌트 {hintCount + 1} 보기
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                onClick={() => finish({ ...gradeAnswer(answer, question), isCorrect: false, feedback: '모르는 문제로 표시했습니다. 해설을 확인하세요.' })}
+              >
+                모르겠어요
+              </Button>
+            </div>
+            {hintCount > 0 && (
+              <ol className="space-y-1.5" aria-live="polite">
+                {question.hints.slice(0, hintCount).map((hint, i) => (
+                  <li key={i} className="rounded-md bg-warn-soft px-2.5 py-1.5 text-sm">
+                    <span className="mr-1.5 font-semibold text-warn">힌트 {i + 1}</span>
+                    {hint}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </>
+        ) : (
+          <>
+            <div
+              ref={resultRef}
+              tabIndex={-1}
+              role="status"
+              className={cx(
+                'flex scroll-mt-16 flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm outline-none',
+                passed ? 'bg-ok-soft text-ok' : 'bg-bad-soft text-bad',
+              )}
+            >
+              {passed ? <Check size={18} aria-hidden /> : <X size={18} aria-hidden />}
+              <span className="font-semibold">{accepted ? '자가 정답' : passed ? '정답' : '오답'}</span>
+              {accepted ? (
+                <span className="text-ink">정답으로 인정하고 기록을 고쳤습니다.</span>
+              ) : (
+                !passed && <span className="text-ink">{result.feedback}</span>
+              )}
+            </div>
+            <AnswerCompare question={question} userAnswer={answer} />
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" onClick={onNext}>
+                다음 문제
+                <ChevronRight size={16} aria-hidden />
+              </Button>
+              <Button onClick={onRetry}>다시 풀기</Button>
+              {!passed && answer.trim() !== '' && (
+                <Button onClick={accept}>정답으로 인정 (자가 채점)</Button>
+              )}
+            </div>
+            <Explanation question={question} onActiveLineChange={setActiveLine} />
+            <NoteField
+              note={progress?.note ?? ''}
+              onSave={(note) => store.setNote(question.id, note)}
+            />
+          </>
+        )}
+      </QuestionSplit>
+    </article>
+  )
+}
+
+function NoteField({ note, onSave }: { note: string; onSave: (note: string) => void }) {
+  const [value, setValue] = useState(note)
+  const dirty = value.trim() !== note
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        onSave(value)
+      }}
+      className="flex items-end gap-2"
+    >
+      <label className="min-w-0 flex-1 text-sm font-semibold">
+        내 메모
+        <input
+          value={value}
+          maxLength={300}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="헷갈린 점을 한 줄로 남기기"
+          className={cx(FIELD_CLASS, CONTROL_SIZE, 'mt-1 font-normal')}
+        />
+      </label>
+      <Button type="submit" disabled={!dirty}>
+        {!dirty && note ? '저장됨' : '저장'}
+      </Button>
+    </form>
+  )
+}

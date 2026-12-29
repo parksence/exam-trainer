@@ -1,0 +1,413 @@
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Flag, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import {
+  AnswerCompare,
+  AnswerInput,
+  QuestionBadges,
+  QuestionReview,
+  QuestionSplit,
+} from '../components/question.tsx'
+import { Badge, Button, ConfirmDialog, cx, Panel, Segmented } from '../components/ui.tsx'
+import { CATEGORIES } from '../data/questions/index.ts'
+import type { ExamStore } from '../hooks/useExamStore.ts'
+import type { MockSessionStore } from '../hooks/useMockSession.ts'
+import { formatClock, formatDateTime, formatDuration } from '../lib/format.ts'
+import { deadlineOf, isAnswered, type MockSession } from '../lib/mock.ts'
+import { EXAM_TOTAL, PASS_SCORE } from '../lib/srs.ts'
+import type { MockExamRecord } from '../types/exam.ts'
+import { MockHistory } from './DashboardView.tsx'
+
+export function MockExamView({
+  store,
+  mock,
+  recordId,
+  onSelectRecord,
+  onReviewWrong,
+}: {
+  store: ExamStore
+  mock: MockSessionStore
+  recordId: string | undefined
+  onSelectRecord: (id: string | undefined) => void
+  onReviewWrong: () => void
+}) {
+  const record = store.state.mockExams.find((m) => m.id === recordId)
+  if (record) {
+    return (
+      <ExamResult
+        key={record.id}
+        record={record}
+        store={store}
+        onBack={() => onSelectRecord(undefined)}
+        onReviewWrong={onReviewWrong}
+      />
+    )
+  }
+  if (mock.session) return <ExamRunner session={mock.session} mock={mock} store={store} />
+  return <ExamStart store={store} onStart={mock.start} onSelectRecord={onSelectRecord} />
+}
+
+// ---------- 시작 ----------
+
+const LIMITS = [
+  { value: '150', label: '150분 실전' },
+  { value: '40', label: '40분 집중' },
+  { value: 'none', label: '제한 없음' },
+] as const
+
+function ExamStart({
+  store,
+  onStart,
+  onSelectRecord,
+}: {
+  store: ExamStore
+  onStart: (limitSec: number | null) => void
+  onSelectRecord: (id: string) => void
+}) {
+  const [limit, setLimit] = useState<(typeof LIMITS)[number]['value']>('150')
+  const records = [...store.state.mockExams].reverse()
+  return (
+    <div className="space-y-4">
+      <Panel>
+        <h1 className="font-semibold">20문항 실전 모의고사</h1>
+        <p className="mt-1 text-sm text-muted">
+          실제 출제 비율로 {EXAM_TOTAL}문항을 뽑습니다. 문항당 5점이고 {PASS_SCORE}점 이상이면
+          합격입니다.
+        </p>
+        <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
+          {CATEGORIES.map((c) => (
+            <li key={c.id} className="rounded-md bg-sunken px-2.5 py-1.5 text-sm">
+              <span className="block text-xs text-muted">{c.label}</span>
+              <span className="font-semibold">{c.examCount}문항</span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Segmented label="시간 제한" options={LIMITS} value={limit} onChange={setLimit} />
+          <Button
+            variant="primary"
+            className="sm:px-6"
+            onClick={() => onStart(limit === 'none' ? null : Number(limit) * 60)}
+          >
+            시험 시작
+          </Button>
+        </div>
+        <p className="mt-2 text-xs text-muted">
+          답안은 자동으로 저장됩니다. 다른 화면으로 가거나 창을 닫아도 시간은 계속 흐릅니다.
+        </p>
+      </Panel>
+      <section>
+        <h2 className="mb-2 text-sm font-semibold">응시 기록</h2>
+        {records.length === 0 ? (
+          <Panel>
+            <p className="text-sm text-muted">아직 응시 기록이 없습니다.</p>
+          </Panel>
+        ) : (
+          <MockHistory records={records} onSelect={onSelectRecord} />
+        )}
+      </section>
+    </div>
+  )
+}
+
+// ---------- 응시 ----------
+
+function ExamClock({ session }: { session: MockSession }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(timer)
+  }, [])
+  const deadline = deadlineOf(session)
+  if (deadline === null) {
+    const elapsed = Math.max(0, Math.floor((now - Date.parse(session.startedAt)) / 1000))
+    return <span className="font-mono text-sm tabular-nums">경과 {formatClock(elapsed)}</span>
+  }
+  const left = Math.max(0, Math.ceil((deadline - now) / 1000))
+  return (
+    <span
+      role="timer"
+      aria-label="남은 시간"
+      className={cx('font-mono font-semibold tabular-nums', left <= 300 && 'text-bad')}
+    >
+      {formatClock(left)}
+    </span>
+  )
+}
+
+function ExamRunner({
+  session,
+  mock,
+  store,
+}: {
+  session: MockSession
+  mock: MockSessionStore
+  store: ExamStore
+}) {
+  const [showPlate, setShowPlate] = useState(false)
+  const [dialog, setDialog] = useState<'submit' | 'discard' | null>(null)
+  const { questionIds, current } = session
+  const total = questionIds.length
+  const id = questionIds[current]!
+  const question = store.byId.get(id)!
+  const flagged = session.flags.includes(id)
+  const answered = questionIds.filter((q) => isAnswered(session, q)).length
+
+  const move = (next: number) => {
+    if (next < 0 || next >= total) return
+    mock.update(() => ({ current: next }))
+    window.scrollTo(0, 0)
+  }
+
+  return (
+    <div className="space-y-3">
+      <h1 className="sr-only">모의고사 응시</h1>
+      <div className="sticky top-12 z-10 -mx-3 -mt-3 border-b bg-surface px-3 py-1.5 md:-mx-4 md:-mt-4 md:px-4">
+        <div className="flex items-center gap-2">
+          <ExamClock session={session} />
+          <Button
+            variant="ghost"
+            aria-expanded={showPlate}
+            aria-controls="exam-plate"
+            onClick={() => setShowPlate(!showPlate)}
+            className="ml-auto"
+          >
+            <span className="tabular-nums">
+              작성 {answered} / {total}
+            </span>
+            <ChevronDown
+              size={16}
+              aria-hidden
+              className={cx('transition-transform', showPlate && 'rotate-180')}
+            />
+          </Button>
+          <Button variant="primary" onClick={() => setDialog('submit')}>
+            제출하기
+          </Button>
+        </div>
+        {showPlate && (
+          <div id="exam-plate" className="pt-1.5 pb-1">
+            <div className="grid grid-cols-5 gap-1 sm:grid-cols-10">
+              {questionIds.map((qid, i) => {
+                const done = isAnswered(session, qid)
+                const flag = session.flags.includes(qid)
+                return (
+                  <button
+                    key={qid}
+                    type="button"
+                    aria-current={i === current ? 'true' : undefined}
+                    aria-label={`${i + 1}번, ${done ? '작성됨' : '미작성'}${flag ? ', 다시 확인' : ''}`}
+                    onClick={() => move(i)}
+                    className={cx(
+                      'relative min-h-11 rounded-md border text-sm tabular-nums md:min-h-9',
+                      flag
+                        ? 'border-warn bg-warn-soft text-warn'
+                        : done
+                          ? 'border-transparent bg-accent-soft text-accent'
+                          : 'bg-surface text-muted',
+                      done && 'font-semibold',
+                      i === current && 'ring-2 ring-accent',
+                    )}
+                  >
+                    {i + 1}
+                    {flag && (
+                      <Flag size={10} aria-hidden className="absolute top-1 right-1 fill-current" />
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <Badge>미작성</Badge>
+              <Badge tone="accent">작성됨</Badge>
+              <Badge tone="warn">
+                <Flag size={10} aria-hidden className="fill-current" />
+                다시 확인
+              </Badge>
+              <Button variant="ghost" className="ml-auto" onClick={() => setDialog('discard')}>
+                시험 그만두기
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <Panel>
+        <header className="mb-3 flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="mb-1 flex flex-wrap gap-1">
+              <QuestionBadges question={question} />
+            </div>
+            <h2 className="font-semibold">
+              {current + 1}. {question.title}
+            </h2>
+          </div>
+          <Button
+            aria-pressed={flagged}
+            className={cx('shrink-0', flagged && 'border-warn bg-warn-soft text-warn')}
+            onClick={() =>
+              mock.update((s) => ({
+                flags: flagged ? s.flags.filter((f) => f !== id) : [...s.flags, id],
+              }))
+            }
+          >
+            <Flag size={16} aria-hidden className={cx(flagged && 'fill-current')} />
+            다시 확인
+          </Button>
+        </header>
+        <QuestionSplit key={id} question={question}>
+          <AnswerInput
+            question={question}
+            value={session.answers[id] ?? ''}
+            onChange={(value) => mock.update((s) => ({ answers: { ...s.answers, [id]: value } }))}
+            onSubmit={() => move(current + 1)}
+          />
+          <div className="flex justify-between gap-2">
+            <Button disabled={current === 0} onClick={() => move(current - 1)}>
+              <ChevronLeft size={16} aria-hidden />
+              이전 문항
+            </Button>
+            {current === total - 1 ? (
+              <Button variant="primary" onClick={() => setDialog('submit')}>
+                제출하기
+              </Button>
+            ) : (
+              <Button onClick={() => move(current + 1)}>
+                다음 문항
+                <ChevronRight size={16} aria-hidden />
+              </Button>
+            )}
+          </div>
+        </QuestionSplit>
+      </Panel>
+
+      <ConfirmDialog
+        open={dialog === 'submit'}
+        title="답안을 제출할까요?"
+        confirmLabel="제출"
+        onCancel={() => setDialog(null)}
+        onConfirm={() => mock.submit()}
+      >
+        {answered < total ? (
+          <p>
+            아직 답을 쓰지 않은 문항이 <strong className="text-bad">{total - answered}개</strong>{' '}
+            있습니다. 제출하면 오답으로 처리됩니다.
+          </p>
+        ) : (
+          <p>모든 문항에 답을 썼습니다. 제출한 뒤에는 답을 고칠 수 없습니다.</p>
+        )}
+        {session.flags.length > 0 && <p className="mt-1">다시 확인 표시가 {session.flags.length}개 남았습니다.</p>}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={dialog === 'discard'}
+        title="시험을 그만둘까요?"
+        confirmLabel="그만두기"
+        danger
+        onCancel={() => setDialog(null)}
+        onConfirm={mock.discard}
+      >
+        <p>작성한 답이 사라지고 기록도 남지 않습니다.</p>
+      </ConfirmDialog>
+    </div>
+  )
+}
+
+// ---------- 결과 ----------
+
+function ExamResult({
+  record,
+  store,
+  onBack,
+  onReviewWrong,
+}: {
+  record: MockExamRecord
+  store: ExamStore
+  onBack: () => void
+  onReviewWrong: () => void
+}) {
+  const [openId, setOpenId] = useState<string>()
+  const wrongCount = record.answers.filter((a) => !a.isCorrect).length
+
+  return (
+    <div className="space-y-3">
+      <Panel>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xs text-muted">모의고사 결과 · {formatDateTime(record.completedAt)}</h1>
+            <p className="flex items-center gap-2" aria-live="polite">
+              <span className="text-3xl leading-tight font-bold tabular-nums">{record.score}점</span>
+              <Badge tone={record.passed ? 'ok' : 'bad'}>{record.passed ? '합격' : '불합격'}</Badge>
+              <span className="text-sm text-muted">{formatDuration(record.durationSec)}</span>
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" disabled={wrongCount === 0} onClick={onReviewWrong}>
+              틀린 문제 복습하러 가기
+            </Button>
+            <Button onClick={onBack}>목록으로</Button>
+          </div>
+        </div>
+        <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
+          {CATEGORIES.map((c) => {
+            const s = record.categoryScores[c.id]
+            return (
+              <li key={c.id} className="rounded-md bg-sunken px-2.5 py-1.5">
+                <span className="block text-xs text-muted">{c.label}</span>
+                <span className="text-sm font-semibold tabular-nums">
+                  {s.correct} / {s.total}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      </Panel>
+
+      <ol className="space-y-2">
+        {record.answers.map((a, i) => {
+          const question = store.byId.get(a.questionId)
+          const open = openId === a.questionId
+          return (
+            <li key={a.questionId} className="rounded-lg border bg-surface p-3">
+              <div className="mb-2 flex items-center gap-2">
+                {a.isCorrect ? (
+                  <Check size={18} role="img" aria-label="정답" className="shrink-0 text-ok" />
+                ) : (
+                  <X size={18} role="img" aria-label="오답" className="shrink-0 text-bad" />
+                )}
+                <h2 className="min-w-0 flex-1 text-sm font-semibold">
+                  {i + 1}. {question?.title ?? '삭제된 문제'}
+                </h2>
+                {a.selfOverridden && <Badge tone="warn">자가 정답</Badge>}
+              </div>
+              {question && (
+                <>
+                  <AnswerCompare question={question} userAnswer={a.userAnswer} />
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button
+                      aria-expanded={open}
+                      onClick={() => setOpenId(open ? undefined : a.questionId)}
+                    >
+                      {open ? '해설 닫기' : '문제와 해설 보기'}
+                    </Button>
+                    {(!a.isCorrect || a.selfOverridden) && (
+                      <Button
+                        aria-pressed={a.selfOverridden ?? false}
+                        onClick={() => store.toggleExamOverride(record.id, question)}
+                      >
+                        {a.selfOverridden ? '자가 정답 취소' : '정답으로 인정'}
+                      </Button>
+                    )}
+                  </div>
+                  {open && (
+                    <div className="mt-3 border-t pt-3">
+                      <QuestionReview question={question} />
+                    </div>
+                  )}
+                </>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
+}

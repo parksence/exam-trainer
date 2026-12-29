@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --c-canvas: #f4f5f7;
+  --c-surface: #ffffff;
+  --c-sunken: #eef0f3;
+  --c-line: #d9dde3;
+  --c-control: #878f9c;
+  --c-ink: #1b2027;
+  --c-muted: #59626f;
+  --c-accent: #2456c7;
+  --c-accent-solid: #2456c7;
+  --c-accent-soft: #e6edfb;
+  --c-ok: #166c37;
+  --c-ok-soft: #e2f3e8;
+  --c-bad: #b3261e;
+  --c-bad-soft: #fbe9e7;
+  --c-warn: #855000;
+  --c-warn-soft: #fcf0d9;
+  --c-tk-keyword: #7a2fb5;
+  --c-tk-string: #1b6e3c;
+  --c-tk-comment: #67707d;
+  --c-tk-number: #a3470a;
+}
+
+.dark {
+  color-scheme: dark;
+  --c-canvas: #101317;
+  --c-surface: #181c22;
+  --c-sunken: #22272f;
+  --c-line: #303742;
+  --c-control: #6b7584;
+  --c-ink: #e5e8ed;
+  --c-muted: #a0a9b6;
+  --c-accent: #8fb1ff;
+  --c-accent-solid: #2f62d6;
+  --c-accent-soft: #1e2c4a;
+  --c-ok: #74d197;
+  --c-ok-soft: #17301f;
+  --c-bad: #ff9d94;
+  --c-bad-soft: #3c1d1b;
+  --c-warn: #f0bd62;
+  --c-warn-soft: #362813;
+  --c-tk-keyword: #cfa1f5;
+  --c-tk-string: #8bd3a3;
+  --c-tk-comment: #939dab;
+  --c-tk-number: #f2ae7c;
+}
+
+@theme inline {
+  --color-canvas: var(--c-canvas);
+  --color-surface: var(--c-surface);
+  --color-sunken: var(--c-sunken);
+  --color-line: var(--c-line);
+  --color-control: var(--c-control);
+  --color-ink: var(--c-ink);
+  --color-muted: var(--c-muted);
+  --color-accent: var(--c-accent);
+  --color-accent-solid: var(--c-accent-solid);
+  --color-accent-soft: var(--c-accent-soft);
+  --color-ok: var(--c-ok);
+  --color-ok-soft: var(--c-ok-soft);
+  --color-bad: var(--c-bad);
+  --color-bad-soft: var(--c-bad-soft);
+  --color-warn: var(--c-warn);
+  --color-warn-soft: var(--c-warn-soft);
+  --color-tk-keyword: var(--c-tk-keyword);
+  --color-tk-string: var(--c-tk-string);
+  --color-tk-comment: var(--c-tk-comment);
+  --color-tk-number: var(--c-tk-number);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR",
+    "Malgun Gothic", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "D2Coding", "Apple SD Gothic Neo",
+    "Malgun Gothic", monospace;
+}
+
+@layer base {
+  * {
+    border-color: var(--c-line);
+  }
+  body {
+    background: var(--c-canvas);
+    color: var(--c-ink);
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  button:not(:disabled),
+  select,
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--c-accent);
+    outline-offset: 2px;
+  }
+}

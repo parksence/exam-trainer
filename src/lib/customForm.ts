@@ -1,0 +1,163 @@
+import type {
+  CategoryId,
+  CodeLanguage,
+  MatchMode,
+  Question,
+  QuestionType,
+  Subcategory,
+} from '../types/exam.ts'
+import { gradeAnswer } from './grading.ts'
+import { type CustomQuestionDraft, validateQuestion } from './storage.ts'
+
+export interface TraceRow {
+  line: string
+  title: string
+  state: string
+  note: string
+}
+
+export interface QuestionForm {
+  category: CategoryId
+  subcategory: Subcategory
+  type: QuestionType
+  difficulty: 1 | 2 | 3
+  title: string
+  prompt: string
+  codeLanguage: CodeLanguage | ''
+  codeContent: string
+  answer: string
+  extraAnswers: string
+  matchMode: MatchMode
+  ordered: boolean
+  hint1: string
+  hint2: string
+  explanation: string
+  trace: TraceRow[]
+  tags: string
+}
+
+export const EMPTY_FORM: QuestionForm = {
+  category: 'programming',
+  subcategory: 'c',
+  type: 'short-answer',
+  difficulty: 2,
+  title: '',
+  prompt: '',
+  codeLanguage: '',
+  codeContent: '',
+  answer: '',
+  extraAnswers: '',
+  matchMode: 'normalized-text',
+  ordered: false,
+  hint1: '',
+  hint2: '',
+  explanation: '',
+  trace: [],
+  tags: '',
+}
+
+/** 여러 줄 정답은 줄바꿈이 답의 일부이므로 --- 줄로 구분한다. */
+const separatorOf = (mode: MatchMode) => (mode === 'exact-multiline' ? '\n---\n' : '\n')
+
+export function toForm(q: Question): QuestionForm {
+  return {
+    category: q.category,
+    subcategory: q.subcategory,
+    type: q.type,
+    difficulty: q.difficulty,
+    title: q.title,
+    prompt: q.prompt,
+    codeLanguage: q.code?.language ?? '',
+    codeContent: q.code?.content ?? '',
+    answer: q.answers[0] ?? '',
+    extraAnswers: q.answers.slice(1).join(separatorOf(q.matchMode)),
+    matchMode: q.matchMode,
+    ordered: q.ordered ?? false,
+    hint1: q.hints[0],
+    hint2: q.hints[1],
+    explanation: q.explanation,
+    trace: (q.traceSteps ?? []).map((s) => ({
+      line: s.line === undefined ? '' : String(s.line),
+      title: s.title,
+      state: s.state,
+      note: s.note ?? '',
+    })),
+    tags: q.tags.join(', '),
+  }
+}
+
+export function toDraft(form: QuestionForm): CustomQuestionDraft {
+  const extras = form.extraAnswers
+    .replace(/\r\n?/g, '\n')
+    .split(form.matchMode === 'exact-multiline' ? /\n\s*---\s*\n/ : '\n')
+    .filter((a) => a.trim() !== '')
+  return {
+    category: form.category,
+    subcategory: form.subcategory,
+    type: form.type,
+    difficulty: form.difficulty,
+    title: form.title.trim(),
+    prompt: form.prompt.trim(),
+    // 수정할 때 지운 값이 남지 않도록 선택 항목도 undefined로 명시한다.
+    code: form.codeLanguage
+      ? { language: form.codeLanguage, content: form.codeContent.replace(/\s+$/, '') }
+      : undefined,
+    answers: [form.answer, ...extras],
+    matchMode: form.matchMode,
+    ordered: form.matchMode === 'keyword-all' && form.ordered ? true : undefined,
+    hints: [form.hint1.trim(), form.hint2.trim()],
+    explanation: form.explanation.trim(),
+    traceSteps:
+      form.trace.length === 0
+        ? undefined
+        : form.trace.map((row) => ({
+            ...(row.line.trim() === '' ? {} : { line: Number(row.line) }),
+            title: row.title.trim(),
+            state: row.state.trim(),
+            ...(row.note.trim() === '' ? {} : { note: row.note.trim() }),
+          })),
+    tags: form.tags
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean),
+  }
+}
+
+const FIELD_NAMES: Record<string, string> = {
+  title: '제목',
+  prompt: '지문',
+  explanation: '해설',
+  answers: '정답',
+  hints: '힌트',
+  'code-trace': '코드 실행 결과 유형의',
+  code: '코드',
+  subcategory: '세부 과목',
+  category: '영역',
+}
+
+function humanize(message: string): string {
+  const step = /^traceSteps\[(\d+)\]/.exec(message)
+  if (step) {
+    return `트레이스 ${Number(step[1]) + 1}단계: 제목과 상태를 입력하고, 줄 번호는 비우거나 코드 범위 안의 값으로 쓰세요`
+  }
+  if (message.startsWith('title')) return '제목을 입력하세요'
+  if (message.startsWith('prompt')) return '지문을 입력하세요'
+  if (message.startsWith('explanation')) return '해설을 입력하세요'
+  if (message.startsWith('answers')) return '대표 정답을 입력하세요'
+  if (message.startsWith('hints')) return '힌트 1과 힌트 2를 모두 입력하세요'
+  if (message.startsWith('code 형식')) return '코드 내용을 입력하거나 코드 언어를 없음으로 바꾸세요'
+  return message.replace(/code-trace|subcategory|category|code/g, (w) => FIELD_NAMES[w] ?? w)
+}
+
+/** 저장 전에 보여 줄 오류 목록. 빈 배열이면 저장할 수 있다. */
+export function validateDraft(draft: CustomQuestionDraft): string[] {
+  const errors = validateQuestion({ ...draft, id: 'draft', source: 'custom' }).map(humanize)
+  if (errors.length > 0) return errors
+  if (draft.matchMode === 'keyword-all' && draft.answers[0]!.includes('|')) {
+    return ['대표 정답에는 | 를 쓸 수 없습니다. 동의어는 추가 허용 정답에 적으세요']
+  }
+  if (!gradeAnswer(draft.answers[0]!, draft).isCorrect) {
+    return ['대표 정답을 그대로 입력해도 오답으로 채점됩니다. 정답이나 채점 방식을 확인하세요']
+  }
+  return []
+}

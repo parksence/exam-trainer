@@ -1,0 +1,48 @@
+import type { CategoryId, ProgressMap, Question, Subcategory } from '../types/exam.ts'
+import { buildReviewQueue } from './srs.ts'
+
+export type PracticeMode = 'srs' | 'all' | 'wrong' | 'bookmark' | 'custom'
+
+export interface PracticeFilters {
+  mode: PracticeMode
+  category: CategoryId | 'all'
+  subcategory: Subcategory | 'all'
+  /** 0은 전체 */
+  difficulty: 0 | 1 | 2 | 3
+}
+
+export const DEFAULT_FILTERS: PracticeFilters = {
+  mode: 'srs',
+  category: 'all',
+  subcategory: 'all',
+  difficulty: 0,
+}
+
+export function buildPracticeList(
+  questions: Question[],
+  progress: ProgressMap,
+  filters: PracticeFilters,
+  now: Date = new Date(),
+): Question[] {
+  const pool = questions.filter(
+    (q) =>
+      (filters.category === 'all' || q.category === filters.category) &&
+      (filters.subcategory === 'all' || q.subcategory === filters.subcategory) &&
+      (filters.difficulty === 0 || q.difficulty === filters.difficulty),
+  )
+  switch (filters.mode) {
+    case 'srs':
+      return buildReviewQueue(pool, progress, { now })
+    case 'all':
+      return pool
+    case 'wrong':
+      return pool.filter((q) => {
+        const p = progress[q.id]
+        return p !== undefined && p.attempts > 0 && p.lastResult === 'wrong'
+      })
+    case 'bookmark':
+      return pool.filter((q) => progress[q.id]?.bookmarked)
+    case 'custom':
+      return pool.filter((q) => q.source === 'custom')
+  }
+}
