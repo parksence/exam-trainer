@@ -4,14 +4,14 @@ import { CategoryIcon } from '../components/category.tsx'
 import { StudyCharts } from '../components/StudyCharts.tsx'
 import { StudyPlanBar } from '../components/StudyPlanBar.tsx'
 import { Badge, Button, cx, Panel, ProgressBar } from '../components/ui.tsx'
-import { CATEGORIES, CATEGORY_BY_ID } from '../data/categories.ts'
+import { CATEGORY_BY_ID } from '../data/categories.ts'
 import type { ExamStore } from '../hooks/useExamStore.ts'
 import { examSetLabel, formatDateTime, formatDuration } from '../lib/format.ts'
 import { analyzeNcsCoverage, type NcsLevel } from '../lib/ncs.ts'
 import { buildPracticeList, DEFAULT_FILTERS, type PracticeFilters } from '../lib/practice.ts'
-import { buildDailySession, buildReviewQueue, PASS_SCORE, type ScoreEstimate } from '../lib/srs.ts'
+import { buildDailySession, buildReviewQueue, fitCounts, type ScoreEstimate } from '../lib/srs.ts'
 import { analyzeWeakTags } from '../lib/tags.ts'
-import type { CategoryId, ProgressMap } from '../types/exam.ts'
+import type { CategoryId, CategoryMeta, ProgressMap } from '../types/exam.ts'
 
 function QuickAction({
   icon,
@@ -171,7 +171,13 @@ export function DashboardView({
   onPractice: (filters: PracticeFilters) => void
   onOpenMock: (recordId?: string) => void
 }) {
+  const { track } = store
   const { progress, mockExams, studyPlan } = store.state
+  const examSize = Object.values(fitCounts(track.defaultExamCounts, store.questions)).reduce((a, b) => a + b, 0)
+  // 아직 풀지 않은 과목은 0점이 당연하므로, 풀어 본 과목만 과락 위험으로 알린다.
+  const failing = (id: CategoryId) =>
+    (estimate.failedCategories?.includes(id) ?? false) && (estimate.categories[id]?.attempted ?? 0) > 0
+  const failingNames = track.categories.filter((c) => failing(c.id)).map((c) => c.label)
   const daily = buildDailySession(store.questions, progress, studyPlan)
   const waiting = buildReviewQueue(store.questions, progress, { includeNew: false }).length
   const wrong = buildPracticeList(store.questions, progress, { ...DEFAULT_FILTERS, mode: 'wrong' }).length
@@ -182,17 +188,19 @@ export function DashboardView({
   const weakTags = analyzeWeakTags(store.questions, progress).filter((t) => t.rate < WEAK_RATE)
 
   // 예상 정답률이 같으면 배점이 큰 영역을 먼저 권한다.
-  const weakest = CATEGORIES.map((c) => c.id).reduce<CategoryId>((worst, id) => {
-    const a = estimate.categories[id]
-    const b = estimate.categories[worst]
-    return a.rate < b.rate || (a.rate === b.rate && a.maxPoints > b.maxPoints) ? id : worst
-  }, 'programming')
+  const weakest = track.categories
+    .map((c) => c.id)
+    .reduce((worst, id) => {
+      const a = estimate.categories[id]!
+      const b = estimate.categories[worst]!
+      return a.rate < b.rate || (a.rate === b.rate && a.maxPoints > b.maxPoints) ? id : worst
+    })
 
   return (
     <div className="space-y-4">
       <h1 className="sr-only">대시보드</h1>
 
-      <StudyPlanBar plan={studyPlan} daily={daily} onChange={store.setStudyPlan} />
+      <StudyPlanBar plan={studyPlan} daily={daily} track={track} onChange={store.setStudyPlan} />
 
       <Panel>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -208,7 +216,11 @@ export function DashboardView({
                     estimate.passed ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn',
                   )}
                 >
-                  {estimate.passed ? '합격권' : `합격까지 ${PASS_SCORE - estimate.score}점`}
+                  {estimate.passed
+                    ? '합격권'
+                    : estimate.score >= track.passScore
+                      ? '과락 위험'
+                      : `합격까지 ${track.passScore - estimate.score}점`}
                 </span>
               )}
             </p>
@@ -224,16 +236,25 @@ export function DashboardView({
             value={estimate.score}
             label="합격 예상 점수"
             tone={estimate.passed ? 'ok' : 'accent'}
-            marker={PASS_SCORE}
+            marker={track.passScore}
           />
           <div className="relative mt-1.5 h-4 text-xs text-muted tabular-nums">
             <span className="absolute left-0">0</span>
-            <span className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${PASS_SCORE}%` }}>
-              합격선 {PASS_SCORE}
+            <span className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${track.passScore}%` }}>
+              합격선 {track.passScore}
             </span>
             <span className="absolute right-0">100</span>
           </div>
         </div>
+        {failingNames.length > 0 && (
+          <p className="mt-2 flex items-start gap-1.5 rounded-xl bg-bad-soft px-3 py-2 text-sm">
+            <AlertCircle size={16} aria-hidden className="mt-0.5 shrink-0 text-bad" />
+            <span>
+              <strong className="text-bad">과락 위험 {failingNames.length}과목</strong> {failingNames.join(', ')}. 평균이{' '}
+              {track.passScore}점을 넘어도 한 과목이 {track.minCategoryScore}점에 못 미치면 불합격입니다.
+            </span>
+          </p>
+        )}
         {estimate.coverage < 0.5 && (
           <p className="mt-2 text-xs text-muted">
             아직 풀지 않은 문제가 많아 점수를 낮게 잡습니다. 풀이율이 오를수록 정확해집니다.
@@ -260,8 +281,14 @@ export function DashboardView({
         <QuickAction
           tint="bg-violet-soft text-violet"
           icon={<Timer size={20} aria-hidden />}
-          title="20문항 실전 모의고사"
-          detail={examInProgress ? '진행 중인 시험 이어 풀기' : '고정 5회분과 랜덤 출제'}
+          title={`${examSize}문항 실전 모의고사`}
+          detail={
+            examInProgress
+              ? '진행 중인 시험 이어 풀기'
+              : track.features.fixedSets
+                ? '고정 5회분과 랜덤 출제'
+                : `제한 시간 ${track.examDurationMin}분, 랜덤 출제`
+          }
           onClick={() => onOpenMock()}
         />
         <QuickAction
@@ -273,13 +300,13 @@ export function DashboardView({
         />
       </section>
 
-      <StudyCharts state={store.state} />
+      <StudyCharts state={store.state} passScore={track.passScore} />
 
       <section>
         <h2 className="mb-2 px-1 text-[15px] font-bold">영역별 현황</h2>
         <div className="grid gap-2.5 sm:grid-cols-2">
-          {CATEGORIES.map((c) => {
-            const e = estimate.categories[c.id]
+          {track.categories.map((c) => {
+            const e = estimate.categories[c.id]!
             return (
               <button
                 key={c.id}
@@ -290,8 +317,11 @@ export function DashboardView({
                 <CategoryIcon id={c.id} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-2">
-                    <span className="text-[15px] font-bold">{c.label}</span>
-                    <span className="flex items-center text-sm tabular-nums">
+                    <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-[15px] font-bold">
+                      {c.label}
+                      {failing(c.id) && <Badge tone="bad">과락 위험</Badge>}
+                    </span>
+                    <span className="flex shrink-0 items-center text-sm tabular-nums">
                       <span className="text-base font-bold tracking-tight">{e.points}</span>
                       <span className="text-muted">&nbsp;/ {e.maxPoints}점</span>
                       <ChevronRight size={16} aria-hidden className="ml-1 text-muted transition-transform duration-150 group-hover:translate-x-0.5" />
@@ -316,10 +346,12 @@ export function DashboardView({
         </div>
       </section>
 
-      <NcsCoveragePanel
-        progress={progress}
-        onSelect={(ncsDomain) => onPractice({ ...DEFAULT_FILTERS, mode: 'all', ncsDomain })}
-      />
+      {track.features.ncsDomains && (
+        <NcsCoveragePanel
+          progress={progress}
+          onSelect={(ncsDomain) => onPractice({ ...DEFAULT_FILTERS, mode: 'all', ncsDomain })}
+        />
+      )}
 
       {attempted && (
         <section>
@@ -368,7 +400,7 @@ export function DashboardView({
             <Button onClick={() => onOpenMock()}>모의고사 보기</Button>
           </Panel>
         ) : (
-          <MockHistory records={history.slice(0, 5)} onSelect={onOpenMock} />
+          <MockHistory categories={track.categories} records={history.slice(0, 5)} onSelect={onOpenMock} />
         )}
       </section>
     </div>
@@ -376,9 +408,11 @@ export function DashboardView({
 }
 
 export function MockHistory({
+  categories,
   records,
   onSelect,
 }: {
+  categories: readonly CategoryMeta[]
   records: ExamStore['state']['mockExams']
   onSelect: (id: string) => void
 }) {
@@ -393,13 +427,14 @@ export function MockHistory({
           >
             <span className="w-12 text-base font-bold tracking-tight tabular-nums">{r.score}점</span>
             <Badge tone={r.passed ? 'ok' : 'bad'}>{r.passed ? '합격' : '불합격'}</Badge>
+            {r.failedCategories && <Badge tone="bad">과락</Badge>}
             {r.setId && <Badge tone="accent">{examSetLabel(r.setId)}</Badge>}
             <span className="text-muted tabular-nums">{formatDateTime(r.completedAt)}</span>
             <span className="text-muted">{formatDuration(r.durationSec)}</span>
             <span className="flex w-full flex-wrap gap-x-3 text-xs text-muted tabular-nums lg:ml-auto lg:w-auto">
-              {CATEGORIES.map((c) => (
+              {categories.map((c) => (
                 <span key={c.id}>
-                  {c.label} {r.categoryScores[c.id].correct}/{r.categoryScores[c.id].total}
+                  {c.label} {r.categoryScores[c.id]?.correct ?? 0}/{r.categoryScores[c.id]?.total ?? 0}
                 </span>
               ))}
             </span>

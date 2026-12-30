@@ -304,6 +304,13 @@
     border: 0.3mm solid #000 !important;
     padding: 1mm 2mm;
   }
+  .print-exam .exam-choices {
+    margin: 1.5mm 0 0;
+  }
+  .print-exam .exam-choices li {
+    margin: 0.6mm 0;
+    break-inside: avoid;
+  }
   .print-exam .exam-key {
     break-before: page;
   }

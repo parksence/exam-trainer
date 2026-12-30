@@ -1,8 +1,11 @@
-import { CATEGORIES, CATEGORY_BY_ID } from '../data/categories.ts'
+import { ALL_CATEGORIES, CATEGORIES } from '../data/categories.ts'
 import { DEFAULT_PLAN, parseLocalDate, toLocalDate } from './studyPlan.ts'
 import type {
   AttemptResult,
+  ByCategory,
   CategoryId,
+  ExamCounts,
+  ExamTrackConfig,
   MockExamAnswer,
   MockExamRecord,
   ProgressMap,
@@ -22,7 +25,76 @@ export const BOX_INTERVALS_MS = [10 * MINUTE, DAY, 3 * DAY, 7 * DAY, 14 * DAY, 3
 export const EXAM_TOTAL = CATEGORIES.reduce((sum, c) => sum + c.examCount, 0)
 export const PASS_SCORE = 60
 
-export type ExamCounts = Record<CategoryId, number>
+export type { ExamCounts }
+
+/** 점수를 매기고 합격을 판정하는 기준. 트랙 설정을 그대로 넘기면 된다. */
+export type ExamRules = Pick<
+  ExamTrackConfig,
+  'categories' | 'passScore' | 'minCategoryScore' | 'categoryWeights'
+>
+
+/** 정보처리기사 실기의 기준. 기준을 넘기지 않으면 이것을 쓴다. */
+const PRACTICAL_RULES: ExamRules = { categories: CATEGORIES, passScore: PASS_SCORE }
+
+export interface CategoryScore {
+  correct: number
+  total: number
+}
+
+export interface Verdict {
+  score: number
+  passed: boolean
+  /** 과목별 최저 점수에 못 미친 과목. 없으면 항목 자체가 없다 */
+  failedCategories?: CategoryId[]
+}
+
+/** 배점 비중. 비중이 따로 없으면 문항 수에 비례한다. */
+const weightOf = (rules: ExamRules, id: CategoryId, count: number): number =>
+  rules.categoryWeights ? (rules.categoryWeights[id] ?? 0) : count
+
+/**
+ * 영역별 맞힌 수로 점수와 합격 여부를 정한다.
+ * 비중이 있으면 출제된 영역의 비중만으로 100점을 나누고, 한 과목이라도 최저 점수에 못 미치면 불합격이다.
+ */
+export function judge(scores: Partial<Record<CategoryId, CategoryScore>>, rules: ExamRules = PRACTICAL_RULES): Verdict {
+  const asked = rules.categories.flatMap(({ id }) => {
+    const s = scores[id]
+    return s && s.total > 0 ? [{ id, ...s, weight: weightOf(rules, id, s.total) }] : []
+  })
+  const totalWeight = asked.reduce((sum, c) => sum + c.weight, 0)
+  const raw = asked.reduce((sum, c) => sum + (c.correct * c.weight) / c.total, 0)
+  const score = totalWeight === 0 ? 0 : Math.round((raw / totalWeight) * 100)
+  const { minCategoryScore } = rules
+  const failed =
+    minCategoryScore === undefined
+      ? []
+      : asked.filter((c) => c.correct * 100 < minCategoryScore * c.total).map((c) => c.id)
+  return {
+    score,
+    passed: score >= rules.passScore && failed.length === 0,
+    ...(failed.length > 0 ? { failedCategories: failed } : {}),
+  }
+}
+
+/** 출제된 문항들 가운데 한 문항의 배점(100점 만점). */
+export function questionPoints(
+  asked: readonly CategoryId[],
+  category: CategoryId,
+  rules: ExamRules = PRACTICAL_RULES,
+): number {
+  const count = (id: CategoryId) => asked.filter((c) => c === id).length
+  const total = [...new Set(asked)].reduce((sum, id) => sum + weightOf(rules, id, count(id)), 0)
+  return total === 0 ? 0 : (weightOf(rules, category, count(category)) / count(category) / total) * 100
+}
+
+/** 준비된 문제보다 많이 내지 않도록 영역별 문항 수를 줄인다. */
+export const fitCounts = (counts: ExamCounts, questions: readonly QuestionMeta[]): ExamCounts =>
+  Object.fromEntries(
+    Object.entries(counts).map(([id, count]) => [
+      id,
+      Math.min(count, questions.filter((q) => q.category === id).length),
+    ]),
+  )
 
 /** 모의고사의 영역별 문항 수. 합은 모두 EXAM_TOTAL이다. */
 export const EXAM_PRESETS = {
@@ -130,7 +202,7 @@ export function isDue(progress: QuestionProgress, now: Date = new Date()): boole
 
 /** 영역마다 하나씩 돌아가며 놓는다. 영역 안의 순서는 그대로 둔다. */
 function interleaveCategories<T extends QuestionMeta>(questions: readonly T[]): T[] {
-  const groups = CATEGORIES.map((c) => questions.filter((q) => q.category === c.id))
+  const groups = ALL_CATEGORIES.map((c) => questions.filter((q) => q.category === c.id))
   const longest = Math.max(...groups.map((g) => g.length))
   return Array.from({ length: longest }, (_, i) => groups.flatMap((g) => g[i] ?? [])).flat()
 }
@@ -146,7 +218,7 @@ export interface QueueOptions {
 /**
  * 복습 큐: 마지막에 틀린 문제 → 복습 시점이 지난 문제 → 새 문제 순서.
  * 틀린 문제는 복습 시점과 관계없이 넣고, 맞힌 문제는 시점이 지나야 넣는다.
- * 새 문제는 한 영역이 이어지지 않도록 네 영역을 번갈아 놓는다.
+ * 새 문제는 한 영역이 이어지지 않도록 영역을 번갈아 놓는다.
  */
 export function buildReviewQueue<T extends QuestionMeta>(
   questions: readonly T[],
@@ -227,7 +299,9 @@ export interface ScoreEstimate {
   passed: boolean
   /** 전체 문제 중 한 번이라도 푼 비율 0~1 */
   coverage: number
-  categories: Record<CategoryId, CategoryEstimate>
+  categories: ByCategory<CategoryEstimate>
+  /** 예상 점수가 과목별 최저 점수에 못 미치는 과목 */
+  failedCategories?: CategoryId[]
 }
 
 const RESULT_VALUE: Record<AttemptResult, number> = { correct: 1, 'self-correct': 0.8, wrong: 0 }
@@ -247,7 +321,7 @@ export function mastery(p: QuestionProgress, now: Date = new Date()): number {
 const SHRINKAGE = 3
 
 /**
- * 출제 비율(8:3:4:5)로 가중한 100점 환산 예상 점수.
+ * 출제 비율(실기는 8:3:4:5)이나 영역별 비중으로 가중한 100점 환산 예상 점수.
  * 풀어 본 문제의 평균 숙련도를 쓰되, 아직 풀지 않은 비율만큼 가상 오답을 더해 보수적으로 잡는다.
  * 복습할 때를 넘긴 문제는 지난 날만큼 숙련도를 낮춘다. 영역의 문제를 모두 풀면 보정이 사라진다. 전혀 풀지 않은 영역은 0점이다.
  */
@@ -255,11 +329,13 @@ export function estimateScore(
   questions: readonly QuestionMeta[],
   progress: ProgressMap,
   now: Date = new Date(),
+  rules: ExamRules = PRACTICAL_RULES,
 ): ScoreEstimate {
-  const categories = {} as Record<CategoryId, CategoryEstimate>
+  const categories = {} as ByCategory<CategoryEstimate>
+  const totalWeight = rules.categories.reduce((sum, c) => sum + weightOf(rules, c.id, c.examCount), 0)
   let attemptedAll = 0
 
-  for (const { id, examCount } of CATEGORIES) {
+  for (const { id, examCount } of rules.categories) {
     const pool = questions.filter((q) => q.category === id)
     const tried = pool.flatMap((q) => {
       const p = progress[q.id]
@@ -268,7 +344,7 @@ export function estimateScore(
     const coverage = pool.length === 0 ? 0 : tried.length / pool.length
     const sum = tried.reduce((acc, p) => acc + mastery(p, now), 0)
     const rate = tried.length === 0 ? 0 : sum / (tried.length + SHRINKAGE * (1 - coverage))
-    const maxPoints = (examCount / EXAM_TOTAL) * 100
+    const maxPoints = (weightOf(rules, id, examCount) / totalWeight) * 100
     categories[id] = {
       maxPoints,
       points: Math.round(rate * maxPoints * 10) / 10,
@@ -281,9 +357,16 @@ export function estimateScore(
 
   const raw = Object.values(categories).reduce((acc, c) => acc + c.rate * c.maxPoints, 0)
   const score = Math.round(raw)
+  const { minCategoryScore } = rules
+  // 화면에 보이는 예상 정답률과 어긋나지 않도록 반올림한 값으로 비교한다.
+  const failed =
+    minCategoryScore === undefined
+      ? []
+      : rules.categories.filter((c) => Math.round(categories[c.id]!.rate * 100) < minCategoryScore).map((c) => c.id)
   return {
     score,
-    passed: score >= PASS_SCORE,
+    passed: score >= rules.passScore && failed.length === 0,
+    ...(failed.length > 0 ? { failedCategories: failed } : {}),
     coverage: questions.length === 0 ? 0 : attemptedAll / questions.length,
     categories,
   }
@@ -357,8 +440,9 @@ export function generateMockExam<T extends QuestionMeta>(
   // 같은 문제가 여러 번 나왔으면 가장 최근 순번을 남긴다.
   const recency = new Map<string, number>()
   for (const id of recentQuestionIds) if (!recency.has(id)) recency.set(id, recency.size)
-  const picked = CATEGORIES.flatMap(({ id, label }) => {
+  const picked = ALL_CATEGORIES.flatMap(({ id, label }) => {
     const examCount = counts[id]
+    if (examCount === undefined) return []
     const pool = questions.filter((q) => q.category === id)
     if (pool.length < examCount) {
       throw new RangeError(`${label} 문제가 부족합니다. 필요 ${examCount}개, 현재 ${pool.length}개`)
@@ -383,22 +467,20 @@ export interface MockExamInput {
 }
 
 /** 채점이 끝난 모의고사를 기록으로 만든다. 자가 정답 처리한 문항은 isCorrect가 true여야 한다. */
-export function summarizeMockExam(input: MockExamInput): MockExamRecord {
+export function summarizeMockExam(input: MockExamInput, rules: ExamRules = PRACTICAL_RULES): MockExamRecord {
   const byId = new Map(input.answers.map((a) => [a.questionId, a]))
   const categoryScores = Object.fromEntries(
-    Object.keys(CATEGORY_BY_ID).map((id) => [id, { correct: 0, total: 0 }]),
+    rules.categories.map(({ id }) => [id, { correct: 0, total: 0 }]),
   ) as MockExamRecord['categoryScores']
 
   const answers = input.questions.map((q): MockExamAnswer => {
     const answer = byId.get(q.id) ?? { questionId: q.id, userAnswer: '', isCorrect: false }
-    const bucket = categoryScores[q.category]
+    const bucket = (categoryScores[q.category] ??= { correct: 0, total: 0 })
     bucket.total += 1
     if (answer.isCorrect) bucket.correct += 1
     return answer
   })
 
-  const correctTotal = answers.filter((a) => a.isCorrect).length
-  const score = answers.length === 0 ? 0 : Math.round((correctTotal / answers.length) * 100)
   return {
     id: input.id,
     startedAt: input.startedAt.toISOString(),
@@ -407,8 +489,7 @@ export function summarizeMockExam(input: MockExamInput): MockExamRecord {
       0,
       Math.round((input.completedAt.getTime() - input.startedAt.getTime()) / 1000),
     ),
-    score,
-    passed: score >= PASS_SCORE,
+    ...judge(categoryScores, rules),
     categoryScores,
     answers,
   }

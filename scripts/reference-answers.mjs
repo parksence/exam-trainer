@@ -3,6 +3,10 @@
 import { DatabaseSync } from 'node:sqlite'
 
 export const SQL_FIXTURES = {
+  'wr-db-01': {
+    setup: `CREATE TABLE BONUS(EMP_ID INTEGER, AMOUNT INTEGER);
+      INSERT INTO BONUS VALUES (1,100),(2,NULL),(3,200),(4,NULL),(5,300);`,
+  },
   'sql-01': {
     setup: `CREATE TABLE EMP(NAME TEXT, DEPT TEXT, SAL INTEGER);
       INSERT INTO EMP VALUES ('A','HR',300),('B','HR',500),('C','IT',400),('D','IT',600),('E','IT',200),('F','PR',700);`,

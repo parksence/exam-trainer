@@ -1,19 +1,22 @@
 import { Download, Pencil, Play, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { QuestionBadges } from '../components/question.tsx'
-import { ShareCard } from '../components/ShareCard.tsx'
+import { type Incoming, ShareCard } from '../components/ShareCard.tsx'
 import { QuestionEditor } from '../components/QuestionEditor.tsx'
 import { Button, ConfirmDialog, cx, Panel } from '../components/ui.tsx'
+import { TRACKS } from '../data/tracks.ts'
 import type { ExamStore } from '../hooks/useExamStore.ts'
 import { downloadJson } from '../lib/download.ts'
 import { backupFileName, formatStamp, recoveryMessage } from '../lib/format.ts'
 import {
   type AppState,
-  mergeStates,
-  parseExport,
+  mergeMultiStates,
+  type MultiTrackState,
+  overwriteTracks,
+  parseMultiExport,
   readLastBackupAt,
   type RecoveryReport,
-  serializeState,
+  serializeMultiState,
   summarizeMerge,
   writeLastBackupAt,
 } from '../lib/storage.ts'
@@ -34,7 +37,7 @@ export function ManageView({
       {store.recovery && <RecoveryCard report={store.recovery} onDismiss={store.dismissRecovery} />}
       <CustomQuestions store={store} onSolve={onSolve} />
       <BackupSection store={store} />
-      <ResetSection onReset={onReset} />
+      <ResetSection trackName={store.track.shortName} onReset={onReset} />
     </div>
   )
 }
@@ -106,6 +109,7 @@ function CustomQuestions({ store, onSolve }: { store: ExamStore; onSolve: (id: s
     return (
       <QuestionEditor
         question={question}
+        track={store.track}
         onCancel={() => setEditing(null)}
         onSave={(draft) => {
           // 편집하는 동안 다른 탭에서 지워졌다면 새 문제로 저장해 입력한 내용을 지킨다.
@@ -124,7 +128,7 @@ function CustomQuestions({ store, onSolve }: { store: ExamStore; onSolve: (id: s
   return (
     <section>
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="px-1 text-[15px] font-bold">나만의 문제 {custom.length}개</h2>
+        <h2 className="px-1 text-[15px] font-bold">{store.track.shortName} 나만의 문제 {custom.length}개</h2>
         <Button variant="primary" onClick={() => setEditing({})}>
           <Plus size={16} aria-hidden />새 문제 추가
         </Button>
@@ -223,16 +227,27 @@ function describeMerge(current: AppState, incoming: AppState): string[] {
   ]
 }
 
+const isEmptyTrack = (s: AppState): boolean =>
+  [s.progress, s.customQuestions, s.mockExams, s.flashcards, s.pinnedSheets ?? [], s.activityLog ?? {}].every(
+    (part) => Object.keys(part).length === 0,
+  ) && !s.studyPlan
+
 function BackupSection({ store }: { store: ExamStore }) {
   const fileRef = useRef<HTMLInputElement>(null)
-  const [incoming, setIncoming] = useState<{ name: string; state: AppState } | null>(null)
+  const [incoming, setIncoming] = useState<({ name: string } & Incoming) | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [message, setMessage] = useState('')
   const [confirmOverwrite, setConfirmOverwrite] = useState(false)
   const [lastBackupAt, setLastBackupAt] = useState(readLastBackupAt)
+  const current = store.multi
   const preview = useMemo(
-    () => (incoming ? describeMerge(store.state, incoming.state) : []),
-    [store.state, incoming],
+    () =>
+      (incoming?.included ?? []).map((id) => ({
+        id,
+        data: incoming!.state.tracks[id],
+        changes: describeMerge(current.tracks[id], incoming!.state.tracks[id]),
+      })),
+    [current, incoming],
   )
 
   // 공유 코드 입력란이 길어도 바로 볼 수 있게 병합 미리보기로 옮긴다.
@@ -240,14 +255,14 @@ function BackupSection({ store }: { store: ExamStore }) {
   useEffect(() => {
     if (incoming) previewRef.current?.focus()
   }, [incoming])
-  const open = (name: string, state: AppState) => {
+  const open = (name: string, { state, included }: Incoming) => {
     setMessage('')
     setErrors([])
-    setIncoming({ name, state })
+    setIncoming({ name, state, included })
   }
 
   const download = () => {
-    downloadJson(serializeState(store.state), backupFileName())
+    downloadJson(serializeMultiState(current, new Date(), 2), backupFileName())
     setLastBackupAt(writeLastBackupAt())
   }
 
@@ -261,12 +276,12 @@ function BackupSection({ store }: { store: ExamStore }) {
       setErrors(['파일을 읽지 못했습니다'])
       return
     }
-    const result = parseExport(text)
+    const result = parseMultiExport(text)
     setErrors(result.ok ? [] : result.errors)
-    if (result.ok) open(file.name, result.state)
+    if (result.ok) open(file.name, result)
   }
 
-  const apply = (next: AppState, done: string) => {
+  const apply = (next: MultiTrackState, done: string) => {
     store.replaceAll(next)
     setIncoming(null)
     setConfirmOverwrite(false)
@@ -278,8 +293,8 @@ function BackupSection({ store }: { store: ExamStore }) {
       <h2 className="mb-2 px-1 text-[15px] font-bold">데이터 백업과 복원</h2>
       <Panel className="space-y-3">
         <p className="text-sm text-sub">
-          풀이 기록, 메모, 모의고사 기록, 나만의 문제가 백업됩니다. 암기 카드 숙지 상태와 학습 계획, 고정한 치트시트까지
-          함께 백업됩니다.
+          세 시험의 풀이 기록, 메모, 모의고사 기록, 나만의 문제가 파일 하나에 백업됩니다. 암기 카드 숙지 상태와 학습
+          계획, 고정한 치트시트도 들어갑니다. 예전 백업 파일은 정처기 실기 기록으로 가져옵니다.
         </p>
         <p className="text-sm font-medium tabular-nums">
           {lastBackupAt ? `마지막 백업: ${formatStamp(lastBackupAt)}` : '아직 백업한 적이 없습니다'}
@@ -323,7 +338,7 @@ function BackupSection({ store }: { store: ExamStore }) {
       </Panel>
 
       <div className="mt-3">
-        <ShareCard state={store.state} onIncoming={open} />
+        <ShareCard state={current} onIncoming={open} />
       </div>
 
       {incoming && (
@@ -335,26 +350,39 @@ function BackupSection({ store }: { store: ExamStore }) {
           className="mt-3 scroll-mt-18 rounded-2xl bg-accent-soft px-4 py-3.5 text-sm outline-none"
         >
           <p className="font-semibold">{incoming.name}</p>
-          <p className="mt-0.5">
-            풀이 기록 {Object.keys(incoming.state.progress).length}개, 나만의 문제{' '}
-            {incoming.state.customQuestions.length}개, 모의고사 {incoming.state.mockExams.length}회,
-            암기 카드 {Object.keys(incoming.state.flashcards).length}장
-          </p>
           <h3 className="mt-2 font-semibold">병합하면 이렇게 바뀝니다</h3>
-          <ul className="mt-0.5 list-disc pl-5 tabular-nums">
-            {preview.map((text) => (
-              <li key={text}>{text}</li>
-            ))}
-          </ul>
+          {preview.map(({ id, data, changes }) => (
+            <section key={id} className="mt-1.5">
+              <h4 className="font-semibold text-accent">{TRACKS[id].shortName}</h4>
+              {isEmptyTrack(data) ? (
+                <p>가져올 기록이 없습니다.</p>
+              ) : (
+                <>
+                  <p>
+                    풀이 기록 {Object.keys(data.progress).length}개, 나만의 문제 {data.customQuestions.length}개,
+                    모의고사 {data.mockExams.length}회, 암기 카드 {Object.keys(data.flashcards).length}장
+                  </p>
+                  <ul className="mt-0.5 list-disc pl-5 tabular-nums">
+                    {changes.map((text) => (
+                      <li key={text}>{text}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+          ))}
           <p className="mt-1.5 text-xs text-sub">
             풀이 기록은 문제마다 더 최근에 푼 쪽을 쓰고, 서로 다른 메모는 모두 남깁니다. 덮어쓰면 지금
-            데이터가 사라집니다.
+            데이터가 사라집니다. 가져온 데이터에 없는 시험의 기록은 그대로 둡니다.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button
               variant="primary"
               onClick={() =>
-                apply(mergeStates(store.state, incoming.state), '가져온 데이터를 병합했습니다.')
+                apply(
+                  mergeMultiStates(current, incoming.state, incoming.included),
+                  '가져온 데이터를 병합했습니다.',
+                )
               }
             >
               병합하기
@@ -377,22 +405,35 @@ function BackupSection({ store }: { store: ExamStore }) {
         confirmLabel="덮어쓰기"
         danger
         onCancel={() => setConfirmOverwrite(false)}
-        onConfirm={() => incoming && apply(incoming.state, '가져온 데이터로 덮어썼습니다.')}
+        onConfirm={() =>
+          incoming &&
+          apply(overwriteTracks(current, incoming.state, incoming.included), '가져온 데이터로 덮어썼습니다.')
+        }
       >
-        <p>현재 풀이 기록과 나만의 문제가 가져온 데이터의 내용으로 바뀝니다. 되돌릴 수 없습니다.</p>
+        <p>
+          {incoming?.included.map((id) => TRACKS[id].shortName).join(', ')} 시험의 풀이 기록과 나만의 문제가 가져온
+          데이터의 내용으로 바뀝니다. 되돌릴 수 없습니다.
+        </p>
       </ConfirmDialog>
     </section>
   )
 }
 
-function ResetSection({ onReset }: { onReset: (keepCustomQuestions: boolean) => void }) {
+function ResetSection({
+  trackName,
+  onReset,
+}: {
+  trackName: string
+  onReset: (keepCustomQuestions: boolean) => void
+}) {
   const [keep, setKeep] = useState(true)
   const [confirming, setConfirming] = useState(false)
   const [done, setDone] = useState(false)
   return (
     <section>
-      <h2 className="mb-2 px-1 text-[15px] font-bold">학습 기록 초기화</h2>
+      <h2 className="mb-2 px-1 text-[15px] font-bold">{trackName} 학습 기록 초기화</h2>
       <Panel>
+        <p className="mb-1 text-sm text-sub">지금 고른 시험의 기록만 지웁니다. 다른 시험의 기록은 그대로 둡니다.</p>
         <fieldset>
           <legend className="sr-only">초기화 범위</legend>
           {[
@@ -422,7 +463,7 @@ function ResetSection({ onReset }: { onReset: (keepCustomQuestions: boolean) => 
       </Panel>
       <ConfirmDialog
         open={confirming}
-        title={keep ? '학습 기록을 지울까요?' : '모든 데이터를 지울까요?'}
+        title={`${trackName} ${keep ? '학습 기록을 지울까요?' : '데이터를 모두 지울까요?'}`}
         confirmLabel="초기화"
         danger
         onCancel={() => setConfirming(false)}

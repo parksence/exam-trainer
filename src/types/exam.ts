@@ -1,4 +1,19 @@
-export type CategoryId = 'programming' | 'sql-db' | 'network-security' | 'sw-engineering'
+/** 정보처리기사 실기, 정보처리기사 필기, CKA */
+export type ExamTrackId = 'eip-practical' | 'eip-written' | 'cka'
+
+export type PracticalCategoryId = 'programming' | 'sql-db' | 'network-security' | 'sw-engineering'
+export type WrittenCategoryId = 'w-sw-dev' | 'w-db' | 'w-prog' | 'w-sys-mgmt'
+export type CkaCategoryId =
+  | 'cka-troubleshoot'
+  | 'cka-arch'
+  | 'cka-net'
+  | 'cka-workloads'
+  | 'cka-storage'
+export type CategoryId = PracticalCategoryId | WrittenCategoryId | CkaCategoryId
+
+/** 영역별 값. 한 트랙의 영역만 들어 있으므로, 영역 목록을 돌며 읽을 때는 없는 경우를 처리해야 한다. */
+export type ByCategory<T> = Record<PracticalCategoryId, T> &
+  Partial<Record<WrittenCategoryId | CkaCategoryId, T>>
 
 export type Subcategory =
   | 'c'
@@ -12,6 +27,24 @@ export type Subcategory =
   | 'testing'
   | 'os-algo'
   | 'sw-design'
+  | 'w-design'
+  | 'w-dev'
+  | 'w-test'
+  | 'w-sql'
+  | 'w-db-design'
+  | 'w-lang'
+  | 'w-algo'
+  | 'w-sec'
+  | 'w-infra'
+  | 'cka-debug'
+  | 'cka-cluster'
+  | 'cka-rbac'
+  | 'cka-etcd'
+  | 'cka-network'
+  | 'cka-gateway'
+  | 'cka-workload'
+  | 'cka-schedule'
+  | 'cka-storage'
 
 export type QuestionType =
   | 'code-trace'
@@ -20,8 +53,11 @@ export type QuestionType =
   | 'calculation'
   | 'short-answer'
   | 'essay'
+  | 'multiple-choice'
+  | 'cli-command'
+  | 'yaml-blank'
 
-export type CodeLanguage = 'c' | 'java' | 'python' | 'sql'
+export type CodeLanguage = 'c' | 'java' | 'python' | 'sql' | 'yaml' | 'bash'
 
 /**
  * - exact-multiline: 줄 구분과 대소문자까지 일치해야 한다 (줄 끝 공백, 연속 공백은 무시)
@@ -29,8 +65,16 @@ export type CodeLanguage = 'c' | 'java' | 'python' | 'sql'
  * - normalized-text: 띄어쓰기와 구두점까지 무시한다 (숫자 사이 구분자는 유지)
  * - keyword-all: 쉼표로 나열한 키워드가 모두 들어 있어야 한다
  *   answers[1] 이후 항목은 `스탬프|stamp, 공통|common`처럼 `|`로 키워드별 동의어를 적을 수 있다
+ * - choice-index: 고른 보기의 번호('1'~'4')가 같아야 한다
+ * - cli-equivalent: 별칭, 리소스 단축명, 플래그 표기와 순서가 달라도 같은 명령이면 정답이다
  */
-export type MatchMode = 'exact-multiline' | 'case-insensitive' | 'normalized-text' | 'keyword-all'
+export type MatchMode =
+  | 'exact-multiline'
+  | 'case-insensitive'
+  | 'normalized-text'
+  | 'keyword-all'
+  | 'choice-index'
+  | 'cli-equivalent'
 
 export interface TraceStep {
   /** code.content 기준 1부터 시작하는 줄 번호 */
@@ -42,8 +86,17 @@ export interface TraceStep {
   vars?: Record<string, string>
 }
 
+export interface DocsRef {
+  label: string
+  url: string
+  /** 공식 문서에서 검색할 말 */
+  keywords?: string
+}
+
 export interface Question {
   id: string
+  /** 생략하면 eip-practical */
+  track?: ExamTrackId
   category: CategoryId
   subcategory: Subcategory
   type: QuestionType
@@ -55,10 +108,15 @@ export interface Question {
   expectedOutput?: string
   /**
    * answers[0]이 대표 정답, 나머지는 허용하는 동의어와 표기 변형.
-   * code-blank는 빈칸 순서대로 쉼표로 구분하고, answers[1]부터 `*a|a[0]`처럼 칸별 다른 답을 적는다.
+   * multiple-choice는 정답 보기의 번호('1'~'4') 하나만 적는다.
+   * code-blank와 yaml-blank는 빈칸 순서대로 쉼표로 구분하고, answers[1]부터 `*a|a[0]`처럼 칸별 다른 답을 적는다.
    * essay는 answers[0]이 모범 답안이고 answers[1]이 필수 키워드 목록(keyword-all 형식)이다
    */
   answers: string[]
+  /** multiple-choice 전용. 보기 4개 */
+  choices?: string[]
+  /** 보기마다 맞거나 틀린 이유. choices와 같은 순서로 4개 */
+  choiceExplanations?: string[]
   /** essay 전용. 필수 키워드 그룹마다 화면에 보여 줄 이름. 그룹과 같은 순서로 적는다 */
   rubricKeywords?: string[]
   matchMode: MatchMode
@@ -68,6 +126,10 @@ export interface Question {
   hints: [string, string]
   explanation: string
   traceSteps?: TraceStep[]
+  /** 시험 중에도 볼 수 있는 공식 문서 */
+  docsRef?: DocsRef
+  /** 로컬 kind 클러스터에서 따라 해 볼 명령 */
+  localLab?: string
   tags: string[]
   source: 'builtin' | 'custom'
   createdAt?: string
@@ -139,7 +201,9 @@ export interface MockExamRecord {
   durationSec: number
   score: number
   passed: boolean
-  categoryScores: Record<CategoryId, { correct: number; total: number }>
+  categoryScores: ByCategory<{ correct: number; total: number }>
+  /** 과목별 최저 점수에 못 미친 과목. 하나라도 있으면 총점과 관계없이 불합격이다 */
+  failedCategories?: CategoryId[]
   answers: MockExamAnswer[]
   /** 고정 모의고사로 응시했으면 회차 id (예: set-1) */
   setId?: string
@@ -150,7 +214,7 @@ export interface CategoryMeta {
   label: string
   description: string
   subcategories: Subcategory[]
-  /** 20문항 모의고사에서 이 영역이 차지하는 문항 수 */
+  /** 기본 모의고사에서 이 영역이 차지하는 문항 수 */
   examCount: number
 }
 
@@ -179,4 +243,36 @@ export interface Cheatsheet {
   sections: CheatsheetSection[]
   /** 시험장에서 자주 틀리는 지점 */
   pitfalls: string[]
+}
+
+/** 영역별 모의고사 문항 수. 적지 않은 영역은 출제하지 않는다. */
+export type ExamCounts = Partial<Record<CategoryId, number>>
+
+export interface ExamTrackConfig {
+  id: ExamTrackId
+  name: string
+  shortName: string
+  /** 트랙 전환 카드에 보여 줄 시험 기준 */
+  badge: string
+  description: string
+  /** 합격 점수 (100점 만점) */
+  passScore: number
+  /** 과목마다 넘어야 하는 최저 점수. 없으면 과락이 없다 */
+  minCategoryScore?: number
+  examDurationMin: number
+  /** 짧게 집중해서 푸는 모의고사의 제한 시간 */
+  focusDurationMin: number
+  categories: CategoryMeta[]
+  defaultExamCounts: ExamCounts
+  /** 영역별 배점 비중(%). 없으면 모든 문항의 배점이 같다 */
+  categoryWeights?: Partial<Record<CategoryId, number>>
+  /** 직접 만드는 문제에서 고를 수 있는 유형 */
+  questionTypes: QuestionType[]
+  guide: { title: string; items: string[] }
+  features: {
+    ncsDomains: boolean
+    calcDrill: boolean
+    fixedSets: boolean
+    openBookDocs?: Array<{ label: string; url: string }>
+  }
 }

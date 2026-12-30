@@ -1,11 +1,18 @@
 import { ChevronDown, Layers } from 'lucide-react'
-import { FLASHCARDS } from '../data/flashcards.ts'
 import { findRelatedFlashcards } from '../lib/tags.ts'
-import type { Question } from '../types/exam.ts'
+import type { Flashcard, Question } from '../types/exam.ts'
 
 /** 해설 아래에 같은 주제의 암기 카드를 보여 준다. 틀린 문제에서는 펼친 채로 시작한다. */
-export default function RelatedCards({ question, wrong }: { question: Question; wrong: boolean }) {
-  const cards = findRelatedFlashcards(question, FLASHCARDS)
+export default function RelatedCards({
+  question,
+  flashcards,
+  wrong,
+}: {
+  question: Question
+  flashcards: readonly Flashcard[]
+  wrong: boolean
+}) {
+  const cards = findRelatedFlashcards(question, flashcards)
   if (cards.length === 0) return null
   return (
     <details open={wrong} className="group rounded-xl border bg-surface">

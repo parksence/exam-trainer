@@ -1,6 +1,5 @@
 import {
   BookOpen,
-  ClipboardCheck,
   Download,
   FolderPen,
   LayoutDashboard,
@@ -11,19 +10,23 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, type RefObject, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { TrackSwitcher } from './components/TrackSwitcher.tsx'
 import { ExamTimeAlert } from './components/ExamTimeAlert.tsx'
 import { Button, cx, EmptyState, Panel } from './components/ui.tsx'
-import { useExamStore } from './hooks/useExamStore.ts'
+import { type ExamStore, useExamStore } from './hooks/useExamStore.ts'
 import { useFlashcards } from './hooks/useFlashcards.ts'
-import { useHashView, type ViewId } from './hooks/useHashView.ts'
 import { useMockSession } from './hooks/useMockSession.ts'
 import { usePwaUpdate } from './hooks/usePwaUpdate.ts'
+import { useRoute } from './hooks/useRoute.ts'
 import { useTheme } from './hooks/useTheme.ts'
 import { recoveryMessage } from './lib/format.ts'
 import { DEFAULT_FILTERS, type PracticeFilters } from './lib/practice.ts'
 import { clearPracticeSession, loadPracticeSession } from './lib/practiceSession.ts'
+import { pageTitle, VIEW_LABELS, type ViewId } from './lib/route.ts'
 import { estimateScore } from './lib/srs.ts'
+import { loadMultiStateWithReport } from './lib/storage.ts'
+import type { ExamTrackId } from './types/exam.ts'
 import type { PrintExam } from './lib/examPrint.ts'
 import { DashboardView } from './views/DashboardView.tsx'
 
@@ -37,15 +40,13 @@ const ManageView = lazy(() => loadManage().then((m) => ({ default: m.ManageView 
 const MockExamView = lazy(() => loadMock().then((m) => ({ default: m.MockExamView })))
 const StudyAidView = lazy(() => loadStudy().then((m) => ({ default: m.StudyAidView })))
 
-const TABS: ReadonlyArray<{ id: ViewId; label: string; icon: typeof Timer }> = [
-  { id: 'dashboard', label: '대시보드', icon: LayoutDashboard },
-  { id: 'practice', label: '문제풀이', icon: PencilLine },
-  { id: 'mock', label: '모의고사', icon: Timer },
-  { id: 'study', label: '암기·요약', icon: BookOpen },
-  { id: 'manage', label: '내 문제', icon: FolderPen },
+const TABS: ReadonlyArray<{ id: ViewId; icon: typeof Timer }> = [
+  { id: 'dashboard', icon: LayoutDashboard },
+  { id: 'practice', icon: PencilLine },
+  { id: 'mock', icon: Timer },
+  { id: 'study', icon: BookOpen },
+  { id: 'manage', icon: FolderPen },
 ]
-
-const APP_TITLE = '정보처리기사 실기 합격 트레이너'
 
 interface PracticeRequest {
   key: number
@@ -54,18 +55,65 @@ interface PracticeRequest {
 }
 
 export default function App() {
-  const store = useExamStore()
-  const { bank, loadBank } = store
-  const cards = useFlashcards(store)
+  const [loaded] = useState(() => loadMultiStateWithReport())
+  const { route, go } = useRoute(loaded.state.activeTrack)
+  const store = useExamStore(route.track, loaded)
   const pwa = usePwaUpdate()
   const theme = useTheme()
-  const { view, go } = useHashView()
+  const switched = useRef(false)
+
+  useEffect(() => {
+    document.title = pageTitle(route)
+  }, [route])
+  useEffect(() => {
+    // 브라우저가 공간을 정리할 때 학습 기록을 지우지 않도록 요청한다. 거절해도 그대로 쓸 수 있다.
+    navigator.storage?.persist?.().catch(() => {})
+  }, [])
+
+  return (
+    // 트랙이 바뀌면 풀던 목록과 시험이 섞이지 않게 화면을 새로 만든다. 학습 기록은 store에 그대로 있다.
+    <TrackApp
+      key={route.track}
+      store={store}
+      view={route.view}
+      go={(view) => go({ track: route.track, view })}
+      onSwitchTrack={(track) => {
+        switched.current = true
+        go({ track, view: 'dashboard' })
+      }}
+      switched={switched}
+      pwa={pwa}
+      theme={theme}
+    />
+  )
+}
+
+function TrackApp({
+  store,
+  view,
+  go,
+  onSwitchTrack,
+  switched,
+  pwa,
+  theme,
+}: {
+  store: ExamStore
+  view: ViewId
+  go: (view: ViewId) => void
+  onSwitchTrack: (track: ExamTrackId) => void
+  /** 스위처로 막 넘어왔는지 여부 */
+  switched: RefObject<boolean>
+  pwa: ReturnType<typeof usePwaUpdate>
+  theme: ReturnType<typeof useTheme>
+}) {
+  const { bank, loadBank, local } = store
+  const cards = useFlashcards(store)
   const [recordId, setRecordId] = useState<string>()
   const [expiredNotice, setExpiredNotice] = useState(false)
   const [bannerClosed, setBannerClosed] = useState(false)
   const [recoveryClosed, setRecoveryClosed] = useState(false)
   const [practice, setPractice] = useState<PracticeRequest>(() => {
-    const { filters, questionId } = loadPracticeSession()
+    const { filters, questionId } = loadPracticeSession(local)
     return { key: 0, filters, focusId: questionId }
   })
   // 편집 중인 내용을 지키려고 숨긴 채로 두되, 처음 열 때까지는 불러오지 않는다.
@@ -73,8 +121,6 @@ export default function App() {
   if (view === 'manage' && !manageOpened) setManageOpened(true)
 
   useEffect(() => {
-    // 브라우저가 공간을 정리할 때 학습 기록을 지우지 않도록 요청한다. 거절해도 그대로 쓸 수 있다.
-    navigator.storage?.persist?.().catch(() => {})
     // 첫 화면을 그린 뒤 문제와 나머지 화면을 미리 받아, 이동할 때 기다리거나 연결이 끊겨 실패하지 않게 한다.
     const timer = setTimeout(() => {
       loadBank()
@@ -85,12 +131,12 @@ export default function App() {
 
   const mainRef = useRef<HTMLElement>(null)
   useEffect(() => {
-    const tab = TABS.find((t) => t.id === view)
-    // 첫 화면은 검색 결과에 나오는 이름 그대로 둔다.
-    document.title = tab && view !== 'dashboard' ? `${tab.label} · ${APP_TITLE}` : APP_TITLE
-  }, [view])
+    // 눌렀던 전환 버튼이 사라지므로 새 화면의 처음으로 초점을 옮긴다.
+    if (switched.current) mainRef.current?.focus({ preventScroll: true })
+    switched.current = false
+  }, [switched])
 
-  const mock = useMockSession(store.byId, bank !== null, (session, expired) => {
+  const mock = useMockSession(local, store.byId, bank !== null, (session, expired) => {
     store.submitExam(session)
     setRecordId(session.id)
     setExpiredNotice(expired)
@@ -98,7 +144,7 @@ export default function App() {
   })
 
   // 응시 중인 시험은 다른 화면에 있어도 시간이 끝나면 채점해야 하므로 바로 받는다.
-  const needsBank = view === 'practice' || view === 'mock' || view === 'manage' || mock.session !== null
+  const needsBank = view === 'practice' || view === 'mock' || view === 'study' || view === 'manage' || mock.session !== null
   useEffect(() => {
     if (needsBank) loadBank()
   }, [needsBank, loadBank])
@@ -108,8 +154,8 @@ export default function App() {
   const [printExam, setPrintExam] = useState<PrintExam | null>(null)
 
   const estimate = useMemo(
-    () => estimateScore(store.questions, store.state.progress),
-    [store.questions, store.state.progress],
+    () => estimateScore(store.questions, store.state.progress, new Date(), store.track),
+    [store.questions, store.state.progress, store.track],
   )
 
   const startPractice = (filters: PracticeFilters, focusId?: string) => {
@@ -144,17 +190,7 @@ export default function App() {
       </a>
       <header className="sticky top-0 z-20 h-14 border-b border-line/70 bg-surface/82 backdrop-blur-xl">
         <div className="mx-auto flex h-full max-w-6xl items-center gap-2 px-3 whitespace-nowrap md:px-4">
-          <div className="flex items-center gap-2 text-[17px] font-bold tracking-tight">
-            <span
-              aria-hidden
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#3182F6] to-[#1B64DA] text-white shadow-[0_4px_10px_-3px_rgba(49,130,246,0.55)]"
-            >
-              <ClipboardCheck size={18} strokeWidth={2.4} />
-            </span>
-            <span>
-              정처기 실기<span className="hidden lg:inline"> 합격 트레이너</span>
-            </span>
-          </div>
+          <TrackSwitcher store={store} onSwitch={onSwitchTrack} />
           <nav aria-label="주 메뉴" className="mx-auto hidden items-center gap-0.5 md:flex">
             {TABS.map((tab) => (
               <button
@@ -169,14 +205,14 @@ export default function App() {
                     : 'font-medium text-muted hover:bg-sunken/60 hover:text-ink',
                 )}
               >
-                {tab.label}
+                {VIEW_LABELS[tab.id]}
                 {tab.id === 'mock' && mock.session && <InProgressDot />}
               </button>
             ))}
           </nav>
           <span
             className={cx(
-              'ml-auto rounded-full px-2.5 py-1 text-xs font-bold tabular-nums md:ml-0',
+              'ml-auto shrink-0 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums md:ml-0',
               estimate.passed ? 'bg-ok-soft text-ok' : 'bg-accent-soft text-accent',
             )}
           >
@@ -295,9 +331,10 @@ export default function App() {
             />
           </Suspense>
         )}
-        {view === 'study' && (
+        {view === 'study' && !loadedStore && waiting}
+        {view === 'study' && loadedStore && (
           <Suspense fallback={<ViewSkeleton />}>
-            <StudyAidView cards={cards} store={store} />
+            <StudyAidView cards={cards} store={loadedStore} />
           </Suspense>
         )}
         <div hidden={view !== 'manage'}>
@@ -310,7 +347,7 @@ export default function App() {
                   store.reset(keepCustomQuestions)
                   mock.discard()
                   setRecordId(undefined)
-                  clearPracticeSession()
+                  clearPracticeSession(local)
                   setPractice((p) => ({ key: p.key + 1, filters: DEFAULT_FILTERS }))
                 }}
               />
@@ -321,7 +358,7 @@ export default function App() {
 
       {printExam && (
         <Suspense fallback={null}>
-          <PrintExamSheet exam={printExam} onDone={() => setPrintExam(null)} />
+          <PrintExamSheet exam={printExam} track={store.track} onDone={() => setPrintExam(null)} />
         </Suspense>
       )}
 
@@ -353,7 +390,7 @@ export default function App() {
                 </span>
               )}
             </span>
-            {tab.label}
+            {VIEW_LABELS[tab.id]}
           </button>
         ))}
       </nav>

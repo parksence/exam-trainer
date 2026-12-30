@@ -1,6 +1,7 @@
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Flag, Printer, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CategoryIcon } from '../components/category.tsx'
+import { OpenBookLinks } from '../components/DocsAndLab.tsx'
 import {
   AnswerCompare,
   AnswerInput,
@@ -10,14 +11,13 @@ import {
 } from '../components/question.tsx'
 import { Scratchpad } from '../components/Scratchpad.tsx'
 import { Badge, Button, ConfirmDialog, cx, Panel, Segmented } from '../components/ui.tsx'
-import { MOCK_SETS } from '../data/mockSets.ts'
-import { CATEGORIES } from '../data/categories.ts'
+import { CATEGORIES, CATEGORY_BY_ID } from '../data/categories.ts'
 import type { LoadedStore } from '../hooks/useExamStore.ts'
 import { type PrintExam, toPrintExam } from '../lib/examPrint.ts'
 import type { MockSessionStore } from '../hooks/useMockSession.ts'
 import { examSetLabel, formatClock, formatDateTime, formatDuration } from '../lib/format.ts'
 import { deadlineOf, elapsedTick, isAnswered, type MockSession, setStats } from '../lib/mock.ts'
-import { EXAM_PRESETS, EXAM_TOTAL, type ExamPreset, generateMockExam, PASS_SCORE, recentExamQuestionIds } from '../lib/srs.ts'
+import { EXAM_PRESETS, type ExamPreset, fitCounts, generateMockExam, questionPoints, recentExamQuestionIds } from '../lib/srs.ts'
 import type { MockExamRecord } from '../types/exam.ts'
 import { MockHistory } from './DashboardView.tsx'
 
@@ -55,12 +55,6 @@ export function MockExamView({
 
 // ---------- 시작 ----------
 
-const LIMITS = [
-  { value: '150', label: '150분 실전' },
-  { value: '40', label: '40분 집중' },
-  { value: 'none', label: '제한 없음' },
-] as const
-
 const PRESET_OPTIONS = (Object.keys(EXAM_PRESETS) as ExamPreset[]).map((value) => ({
   value,
   label: `${EXAM_PRESETS[value].label} (${CATEGORIES.map((c) => EXAM_PRESETS[value].counts[c.id]).join(':')})`,
@@ -82,16 +76,28 @@ function ExamStart({
   onSelectRecord: (id: string) => void
   onPrint: (exam: PrintExam | null) => void
 }) {
-  const [limit, setLimit] = useState<(typeof LIMITS)[number]['value']>('150')
+  const { track, mockSets } = store
+  const [limit, setLimit] = useState(String(track.examDurationMin))
+  const limits = [
+    { value: String(track.examDurationMin), label: `${track.examDurationMin}분 실전` },
+    { value: String(track.focusDurationMin), label: `${track.focusDurationMin}분 집중` },
+    { value: 'none', label: '제한 없음' },
+  ]
   const [preset, setPreset] = useState<ExamPreset>('standard')
-  const { counts } = EXAM_PRESETS[preset]
   const [includeCustom, setIncludeCustom] = useState(false)
   const customCount = store.state.customQuestions.length
+  const pool = includeCustom ? store.questions : store.questions.filter((q) => q.source === 'builtin')
+  // 출제 비중을 고르는 것은 실기뿐이고, 다른 시험은 정해진 비중을 쓴다.
+  const presets = track.id === 'eip-practical'
+  const wanted = presets ? EXAM_PRESETS[preset].counts : track.defaultExamCounts
+  const counts = fitCounts(wanted, pool)
+  const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
+  const total = sum(Object.values(counts))
+  const fullTotal = sum(Object.values(wanted))
   const records = [...store.state.mockExams].reverse()
   const stats = setStats(store.state.mockExams)
   const limitSec = limit === 'none' ? null : Number(limit) * 60
   const startRandom = () => {
-    const pool = includeCustom ? store.questions : store.questions.filter((q) => q.source === 'builtin')
     const recentQuestionIds = recentExamQuestionIds(store.state.mockExams)
     onStart(
       limitSec,
@@ -101,95 +107,115 @@ function ExamStart({
   return (
     <div className="space-y-4">
       <Panel>
-        <h1 className="text-lg font-bold">20문항 실전 모의고사</h1>
+        <h1 className="text-lg font-bold">{total}문항 실전 모의고사</h1>
         <p className="mt-1 text-sm text-sub">
-          {EXAM_TOTAL}문항이 나오고 문항당 5점입니다. {PASS_SCORE}점 이상이면 합격입니다. 시간 제한을
-          고른 뒤 고정 회차나 랜덤 출제로 시작하세요.
+          {total}문항이 나오고{' '}
+          {track.categoryWeights ? '배점은 영역별 비중에 따라 다릅니다' : `문항당 ${Math.round(10000 / total) / 100}점입니다`}.{' '}
+          {track.passScore}점 이상이면 합격입니다.
+          {track.minCategoryScore !== undefined &&
+            ` 한 과목이라도 ${track.minCategoryScore}점에 못 미치면 과락으로 불합격입니다.`}{' '}
+          시간 제한을 고른 뒤 {mockSets.length > 0 ? '고정 회차나 랜덤 출제로 ' : ''}시작하세요.
         </p>
+        {total < fullTotal && (
+          <p className="mt-2 rounded-xl bg-warn-soft px-3 py-2 text-sm">
+            <strong className="text-warn">문제 준비 중</strong> 실전 구성은 {fullTotal}문항이지만 지금은 준비된 {total}
+            문항만 출제합니다.
+          </p>
+        )}
         <Segmented
           label="시간 제한"
           className="mt-3 sm:max-w-sm"
-          options={LIMITS}
+          options={limits}
           value={limit}
           onChange={setLimit}
         />
         <p className="mt-2 text-xs text-muted">
           답안은 자동으로 저장됩니다. 다른 화면으로 가거나 창을 닫아도 시간은 계속 흐릅니다.
         </p>
+        {track.features.openBookDocs && <OpenBookLinks docs={track.features.openBookDocs} className="mt-2" />}
       </Panel>
 
-      <section>
-        <h2 className="px-1 text-[15px] font-bold">회차별 고정 모의고사 (1~5회)</h2>
-        <p className="mb-2 px-1 text-xs text-muted">
-          회차마다 문항이 정해져 있고 서로 겹치지 않습니다. 출제 비중은 모두 8:3:4:5이며, 프린터 버튼으로 종이
-          시험지와 해설지를 뽑을 수 있습니다.
-        </p>
-        <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {MOCK_SETS.map((set) => {
-            const s = stats.get(set.id)
-            return (
-              <li
-                key={set.id}
-                className="flex items-center gap-2 rounded-2xl border bg-surface p-3.5 shadow-card"
-              >
-                <div className="min-w-0 flex-1">
-                  <h3 className="flex flex-wrap items-center gap-1.5 text-[15px] font-bold">
-                    고정 {set.round}회
-                    {s && <Badge tone={s.passed ? 'ok' : 'bad'}>{s.passed ? '합격' : '불합격'}</Badge>}
-                  </h3>
-                  <p className="mt-0.5 text-xs text-muted tabular-nums">
-                    {s ? `최고 ${s.best}점 · ${s.attempts}회 응시` : '아직 응시하지 않음'}
-                  </p>
-                </div>
-                <Button
-                  aria-label={`고정 ${set.round}회 시험지 인쇄`}
-                  title="시험지 인쇄"
-                  className="shrink-0 px-0"
-                  onClick={() =>
-                    onPrint(
-                      toPrintExam(
-                        `정보처리기사 실기 고정 모의고사 ${set.round}회`,
-                        set.questionIds.flatMap((id) => store.byId.get(id) ?? []),
-                      ),
-                    )
-                  }
+      {mockSets.length > 0 && (
+        <section>
+          <h2 className="px-1 text-[15px] font-bold">회차별 고정 모의고사 (1~{mockSets.length}회)</h2>
+          <p className="mb-2 px-1 text-xs text-muted">
+            회차마다 문항이 정해져 있고 서로 겹치지 않습니다. 출제 비중은 모두 8:3:4:5이며, 프린터 버튼으로 종이
+            시험지와 해설지를 뽑을 수 있습니다.
+          </p>
+          <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {mockSets.map((set) => {
+              const s = stats.get(set.id)
+              return (
+                <li
+                  key={set.id}
+                  className="flex items-center gap-2 rounded-2xl border bg-surface p-3.5 shadow-card"
                 >
-                  <Printer size={18} aria-hidden />
-                </Button>
-                <Button
-                  variant={s ? 'secondary' : 'primary'}
-                  aria-label={`고정 ${set.round}회 ${s ? '재응시' : '시작'}`}
-                  className="shrink-0"
-                  onClick={() => onStart(limitSec, set.questionIds, set.id)}
-                >
-                  {s ? '재응시' : '시작'}
-                </Button>
-              </li>
-            )
-          })}
-        </ol>
-      </section>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="flex flex-wrap items-center gap-1.5 text-[15px] font-bold">
+                      고정 {set.round}회
+                      {s && <Badge tone={s.passed ? 'ok' : 'bad'}>{s.passed ? '합격' : '불합격'}</Badge>}
+                    </h3>
+                    <p className="mt-0.5 text-xs text-muted tabular-nums">
+                      {s ? `최고 ${s.best}점 · ${s.attempts}회 응시` : '아직 응시하지 않음'}
+                    </p>
+                  </div>
+                  <Button
+                    aria-label={`고정 ${set.round}회 시험지 인쇄`}
+                    title="시험지 인쇄"
+                    className="shrink-0 px-0"
+                    onClick={() =>
+                      onPrint(
+                        toPrintExam(
+                          `${track.name} 고정 모의고사 ${set.round}회`,
+                          set.questionIds.flatMap((id) => store.byId.get(id) ?? []),
+                        ),
+                      )
+                    }
+                  >
+                    <Printer size={18} aria-hidden />
+                  </Button>
+                  <Button
+                    variant={s ? 'secondary' : 'primary'}
+                    aria-label={`고정 ${set.round}회 ${s ? '재응시' : '시작'}`}
+                    className="shrink-0"
+                    onClick={() => onStart(limitSec, set.questionIds, set.id)}
+                  >
+                    {s ? '재응시' : '시작'}
+                  </Button>
+                </li>
+              )
+            })}
+          </ol>
+        </section>
+      )}
 
       <Panel>
         <h2 className="text-[15px] font-bold">랜덤 모의고사</h2>
         <p className="mt-0.5 text-xs text-muted">
-          고른 출제 비중으로 매번 새로 뽑습니다. 최근 두 번의 시험에 나온 문제는 되도록 뺍니다.
+          {presets ? '고른 출제 비중으로' : '실제 시험의 비중에 맞춰'} 매번 새로 뽑습니다. 최근 두 번의 시험에 나온 문제는 되도록 뺍니다.
         </p>
-        <Segmented
-          label="출제 비중"
-          className="mt-3 sm:max-w-sm"
-          options={PRESET_OPTIONS}
-          value={preset}
-          onChange={setPreset}
-        />
-        <p className="mt-1.5 text-xs text-muted">{PRESET_NOTES[preset]}</p>
+        {presets && (
+          <>
+            <Segmented
+              label="출제 비중"
+              className="mt-3 sm:max-w-sm"
+              options={PRESET_OPTIONS}
+              value={preset}
+              onChange={setPreset}
+            />
+            <p className="mt-1.5 text-xs text-muted">{PRESET_NOTES[preset]}</p>
+          </>
+        )}
         <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
-          {CATEGORIES.map((c) => (
+          {track.categories.map((c) => (
             <li key={c.id} className="flex items-center gap-2.5 rounded-xl bg-sunken px-2.5 py-2 text-sm">
               <CategoryIcon id={c.id} small />
               <span className="min-w-0">
                 <span className="block text-xs text-muted">{c.label}</span>
-                <span className="font-bold tabular-nums">{counts[c.id]}문항</span>
+                <span className="font-bold tabular-nums">
+                  {counts[c.id] ?? 0}문항
+                  {track.categoryWeights && ` · ${track.categoryWeights[c.id]}%`}
+                </span>
               </span>
             </li>
           ))}
@@ -218,7 +244,7 @@ function ExamStart({
             <p className="text-sm text-muted">아직 응시 기록이 없습니다.</p>
           </Panel>
         ) : (
-          <MockHistory records={records} onSelect={onSelectRecord} />
+          <MockHistory categories={track.categories} records={records} onSelect={onSelectRecord} />
         )}
       </section>
     </div>
@@ -267,6 +293,15 @@ function ExamRunner({
   const question = store.byId.get(id)!
   const flagged = session.flags.includes(id)
   const answered = questionIds.filter((q) => isAnswered(session, q)).length
+  const points = useMemo(
+    () =>
+      questionPoints(
+        questionIds.flatMap((q) => store.byId.get(q)?.category ?? []),
+        question.category,
+        store.track,
+      ),
+    [questionIds, store.byId, store.track, question.category],
+  )
 
   const { addTime } = mock
   useEffect(() => {
@@ -376,7 +411,7 @@ function ExamRunner({
               문제 {current + 1} / {total}
             </h2>
             {session.setId && <Badge tone="accent">{examSetLabel(session.setId)}</Badge>}
-            <Badge>{Math.round(1000 / total) / 10}점</Badge>
+            <Badge>{Math.round(points * 100) / 100}점</Badge>
           </div>
           <Button
             aria-pressed={flagged}
@@ -398,6 +433,7 @@ function ExamRunner({
             value={session.answers[id] ?? ''}
             onChange={(value) => mock.update((s) => ({ answers: { ...s.answers, [id]: value } }))}
             onSubmit={() => move(current + 1)}
+            memoryKey={`${session.id}:${id}`}
           />
           <div className="flex justify-between gap-2">
             <Button disabled={current === 0} onClick={() => move(current - 1)}>
@@ -417,8 +453,9 @@ function ExamRunner({
           </div>
           <Scratchpad
             storageKey={`${session.id}:${id}`}
-            defaultTab={question.code ? 'table' : 'memo'}
+            defaultTab={question.code && question.code.language !== 'yaml' ? 'table' : 'memo'}
           />
+          {store.track.features.openBookDocs && <OpenBookLinks docs={store.track.features.openBookDocs} />}
         </QuestionSplit>
       </Panel>
 
@@ -496,7 +533,7 @@ function ExamResult({
               onClick={() =>
                 onPrint(
                   toPrintExam(
-                    `모의고사 ${record.setId ? examSetLabel(record.setId) : '랜덤'} 시험지`,
+                    `${store.track.shortName} 모의고사 ${record.setId ? examSetLabel(record.setId) : '랜덤'} 시험지`,
                     record.answers.flatMap((a) => store.byId.get(a.questionId) ?? []),
                   ),
                 )
@@ -508,9 +545,18 @@ function ExamResult({
             <Button onClick={onBack}>목록으로</Button>
           </div>
         </div>
+        {record.failedCategories && (
+          <p className="mt-3 rounded-xl bg-bad-soft px-3 py-2 text-sm">
+            <strong className="text-bad">과락</strong>{' '}
+            {record.failedCategories.map((id) => CATEGORY_BY_ID[id].label).join(', ')} 과목이{' '}
+            {store.track.minCategoryScore}점에 못 미쳤습니다.
+            {record.score >= store.track.passScore && ` 평균은 ${record.score}점이지만 불합격입니다.`}
+          </p>
+        )}
         <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
-          {CATEGORIES.map((c) => {
-            const s = record.categoryScores[c.id]
+          {store.track.categories.map((c) => {
+            const s = record.categoryScores[c.id] ?? { correct: 0, total: 0 }
+            const failed = record.failedCategories?.includes(c.id)
             return (
               <li key={c.id} className="flex items-center gap-2.5 rounded-xl bg-sunken px-2.5 py-2">
                 <CategoryIcon id={c.id} small />
@@ -518,6 +564,11 @@ function ExamResult({
                   <span className="block text-xs text-muted">{c.label}</span>
                   <span className="text-sm font-bold tabular-nums">
                     {s.correct} / {s.total}
+                    {store.track.minCategoryScore !== undefined && s.total > 0 && (
+                      <span className={cx('ml-1.5 text-xs', failed ? 'text-bad' : 'font-medium text-muted')}>
+                        {Math.round((s.correct / s.total) * 100)}점{failed && ' 과락'}
+                      </span>
+                    )}
                   </span>
                 </span>
               </li>
@@ -584,7 +635,7 @@ function ExamResult({
                     >
                       {open ? '해설 닫기' : '문제와 해설 보기'}
                     </Button>
-                    {(!a.isCorrect || a.selfOverridden) && (
+                    {question.type !== 'multiple-choice' && (!a.isCorrect || a.selfOverridden) && (
                       <Button
                         aria-pressed={a.selfOverridden ?? false}
                         onClick={() => store.toggleExamOverride(record.id, question)}
@@ -595,7 +646,7 @@ function ExamResult({
                   </div>
                   {open && (
                     <div className="mt-3 border-t pt-3">
-                      <QuestionReview question={question} wrong={!a.isCorrect} />
+                      <QuestionReview question={question} flashcards={store.flashcards} wrong={!a.isCorrect} />
                     </div>
                   )}
                 </>

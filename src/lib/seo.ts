@@ -2,7 +2,9 @@
 import type { CategoryMeta, Cheatsheet, CheatsheetSection } from '../types/exam.ts'
 
 export const SITE = 'https://exam.hjparkk.com'
-const APP_NAME = '정보처리기사 실기 합격 트레이너'
+const APP_NAME = 'IT 자격증 합격 트레이너'
+/** 공유 이미지에 적힌 글자 */
+const IMAGE_ALT = '정보처리기사 실기 합격 트레이너'
 const BOOK_NAME = '정보처리기사 실기 요약집'
 const FONT =
   'https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css'
@@ -122,7 +124,7 @@ function page({ path, title, description, ogType, structured, theme, body }: Pag
 <meta property="og:image" content="${SITE}/og-image.png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="${APP_NAME}" />
+<meta property="og:image:alt" content="${IMAGE_ALT}" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="${t}" />
 <meta name="twitter:description" content="${d}" />

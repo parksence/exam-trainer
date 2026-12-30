@@ -15,10 +15,8 @@ import {
   Segmented,
   Select,
 } from '../components/ui.tsx'
-import { CHEATSHEETS } from '../data/cheatsheets.ts'
-import { FLASHCARDS } from '../data/flashcards.ts'
-import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
-import type { ExamStore } from '../hooks/useExamStore.ts'
+import { CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
+import type { LoadedStore } from '../hooks/useExamStore.ts'
 import type { FlashcardStore } from '../hooks/useFlashcards.ts'
 import { useTtsCards } from '../hooks/useTtsCards.ts'
 import { notesToPrint, sheetsToPrint } from '../lib/cheatprint.ts'
@@ -27,14 +25,16 @@ import { CARD_STATUSES, isCardDue } from '../lib/flashcards.ts'
 import { isShortcut, swipeDirection } from '../lib/gestures.ts'
 import { shuffle } from '../lib/srs.ts'
 import { TTS_RATES, type TtsPhase } from '../lib/tts.ts'
-import type { CardStatus, CategoryId, Cheatsheet, CheatsheetSection, Flashcard } from '../types/exam.ts'
+import type { CardStatus, CategoryId, CategoryMeta, Cheatsheet, CheatsheetSection, Flashcard } from '../types/exam.ts'
 
 type CategoryFilter = CategoryId | 'all'
 
 function CategorySelect({
+  categories,
   value,
   onChange,
 }: {
+  categories: readonly CategoryMeta[]
   value: CategoryFilter
   onChange: (value: CategoryFilter) => void
 }) {
@@ -46,7 +46,7 @@ function CategorySelect({
       className="md:w-auto"
     >
       <option value="all">모든 영역</option>
-      {CATEGORIES.map((c) => (
+      {categories.map((c) => (
         <option key={c.id} value={c.id}>
           {c.label}
         </option>
@@ -55,8 +55,9 @@ function CategorySelect({
   )
 }
 
-export function StudyAidView({ cards, store }: { cards: FlashcardStore; store: ExamStore }) {
+export function StudyAidView({ cards, store }: { cards: FlashcardStore; store: LoadedStore }) {
   const [tab, setTab] = useState<'cards' | 'sheets' | 'drill'>('cards')
+  const { calcDrill } = store.track.features
   return (
     <div className="space-y-3">
       <h1 className="sr-only">암기·요약</h1>
@@ -66,14 +67,14 @@ export function StudyAidView({ cards, store }: { cards: FlashcardStore; store: E
         value={tab}
         onChange={setTab}
         options={[
-          { value: 'cards', label: `암기 카드 (${FLASHCARDS.length})` },
-          { value: 'sheets', label: `치트시트 (${CHEATSHEETS.length})` },
-          { value: 'drill', label: '계산 드릴' },
+          { value: 'cards', label: `암기 카드 (${store.flashcards.length})` },
+          { value: 'sheets', label: `치트시트 (${store.cheatsheets.length})` },
+          ...(calcDrill ? [{ value: 'drill' as const, label: '계산 드릴' }] : []),
         ]}
       />
-      {tab === 'cards' && <FlashcardDeck store={cards} />}
+      {tab === 'cards' && <FlashcardDeck store={cards} flashcards={store.flashcards} categories={store.track.categories} />}
       {tab === 'sheets' && <CheatsheetList store={store} />}
-      {tab === 'drill' && <CalcDrill />}
+      {tab === 'drill' && calcDrill && <CalcDrill />}
     </div>
   )
 }
@@ -88,9 +89,17 @@ const STATUS_BADGE: Record<CardStatus, { tone: 'ok' | 'warn' | 'bad'; label: str
   unknown: { tone: 'bad', label: '몰라요' },
 }
 
-function FlashcardDeck({ store }: { store: FlashcardStore }) {
+function FlashcardDeck({
+  store,
+  flashcards,
+  categories,
+}: {
+  store: FlashcardStore
+  flashcards: readonly Flashcard[]
+  categories: readonly CategoryMeta[]
+}) {
   const select = (category: CategoryFilter, filter: StatusFilter): Flashcard[] =>
-    FLASHCARDS.filter((c) => {
+    flashcards.filter((c) => {
       if (category !== 'all' && c.category !== category) return false
       const p = store.progress[c.id]
       if (filter === 'due') return isCardDue(p)
@@ -125,7 +134,7 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
     setFlipped(!flipped)
   }
   const status = card && store.progress[card.id]?.status
-  const scope = FLASHCARDS.filter((c) => category === 'all' || c.category === category)
+  const scope = flashcards.filter((c) => category === 'all' || c.category === category)
   const known = scope.filter((c) => store.progress[c.id]?.status === 'known').length
   const due = scope.filter((c) => isCardDue(store.progress[c.id])).length
 
@@ -170,6 +179,7 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 md:flex">
         <CategorySelect
+          categories={categories}
           value={category}
           onChange={(c) => {
             setCategory(c)
@@ -221,7 +231,7 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
               </span>
             )}
           </div>
-          <ProgressBar value={(known / scope.length) * 100} label="암기 완료 비율" tone="ok" />
+          <ProgressBar value={scope.length === 0 ? 0 : (known / scope.length) * 100} label="암기 완료 비율" tone="ok" />
         </div>
 
         {card ? (
@@ -415,7 +425,8 @@ function MaskedCell({
   )
 }
 
-function CheatsheetList({ store }: { store: ExamStore }) {
+function CheatsheetList({ store }: { store: LoadedStore }) {
+  const { cheatsheets } = store
   const pinned = store.state.pinnedSheets ?? []
   const [onlyPinned, setOnlyPinned] = useState(false)
   const [masking, setMasking] = useState(false)
@@ -432,13 +443,13 @@ function CheatsheetList({ store }: { store: ExamStore }) {
   const sheets = useMemo(
     () =>
       searchCheatsheets(
-        CHEATSHEETS.filter(
+        cheatsheets.filter(
           (s) =>
             (category === 'all' || s.category === category) && (!onlyPinned || pinned.includes(s.id)),
         ),
         query,
       ),
-    [category, query, onlyPinned, pinned],
+    [cheatsheets, category, query, onlyPinned, pinned],
   )
   const { notes, omitted } = useMemo(
     () => notesToPrint(store.questions, store.state.progress),
@@ -480,9 +491,14 @@ function CheatsheetList({ store }: { store: ExamStore }) {
 
   return (
     <div className="space-y-3">
-      <PrintSheets sheets={sheetsToPrint(CHEATSHEETS, sheets, pinned)} notes={notes} omitted={omitted} />
+      <PrintSheets
+        sheets={sheetsToPrint(cheatsheets, sheets, pinned)}
+        notes={notes}
+        omitted={omitted}
+        trackName={store.track.name}
+      />
       <div className="print-hide grid gap-2 sm:grid-cols-[auto_1fr] md:max-w-xl">
-        <CategorySelect value={category} onChange={setCategory} />
+        <CategorySelect categories={store.track.categories} value={category} onChange={setCategory} />
         <div className="relative">
           <Search
             size={16}
@@ -492,7 +508,7 @@ function CheatsheetList({ store }: { store: ExamStore }) {
           <input
             type="search"
             aria-label="치트시트 검색"
-            placeholder="키워드 검색 (예: LRU, 443)"
+            placeholder={store.track.id === 'eip-practical' ? '키워드 검색 (예: LRU, 443)' : '키워드 검색'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className={cx(FIELD_CLASS, CONTROL_SIZE, 'pl-9')}
@@ -605,14 +621,17 @@ function CheatsheetList({ store }: { store: ExamStore }) {
           ))}
         </div>
       )}
-      <p className="print-hide text-center text-xs text-muted">
-        <a
-          href="/cheatsheets/"
-          className="inline-flex min-h-11 items-center font-semibold text-accent hover:underline"
-        >
-          공유할 수 있는 웹 요약집 보기
-        </a>
-      </p>
+      {/* 웹 요약집은 정보처리기사 실기 치트시트로만 만든다. */}
+      {store.track.id === 'eip-practical' && (
+        <p className="print-hide text-center text-xs text-muted">
+          <a
+            href="/cheatsheets/"
+            className="inline-flex min-h-11 items-center font-semibold text-accent hover:underline"
+          >
+            공유할 수 있는 웹 요약집 보기
+          </a>
+        </p>
+      )}
     </div>
   )
 }

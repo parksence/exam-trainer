@@ -6,14 +6,16 @@ export function PrintSheets({
   sheets,
   notes,
   omitted,
+  trackName,
 }: {
   sheets: readonly Cheatsheet[]
   notes: PrintNote[]
   omitted: number
+  trackName: string
 }) {
   return (
     <div className="print-sheets" aria-hidden>
-      <p className="print-title">정보처리기사 실기 직전 요약</p>
+      <p className="print-title">{trackName} 직전 요약</p>
       <div className="print-columns">
         {notes.length > 0 && (
           <section>

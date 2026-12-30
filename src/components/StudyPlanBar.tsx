@@ -2,7 +2,7 @@ import { CalendarDays, ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import type { DailySession } from '../lib/srs.ts'
 import { DAILY_LIMITS, DEFAULT_PLAN, daysUntil, formatDday, NEXT_EXAM, toLocalDate } from '../lib/studyPlan.ts'
-import type { StudyPlan } from '../types/exam.ts'
+import type { ExamTrackConfig, StudyPlan } from '../types/exam.ts'
 import { Button, CONTROL_SIZE, cx, FIELD_CLASS, ProgressBar, Segmented } from './ui.tsx'
 
 export const goalText = ({ done, goal }: DailySession): string =>
@@ -13,24 +13,21 @@ const LIMIT_OPTIONS = DAILY_LIMITS.map((n) => ({
   label: n === 0 ? '무제한' : `${n}`,
 }))
 
-const EXAM_GUIDE = [
-  '필기는 4과목 80문항으로 바뀌지만 실기 정보처리실무의 출제기준은 그대로입니다.',
-  '실기는 필답형 2시간 30분이고 100점 만점에 60점 이상이면 합격입니다. 주요항목은 12개입니다.',
-  '2025~2026년 시험은 수험생 복원 기준으로 코드와 SQL이 절반 이상이었습니다.',
-]
-
 /** 시험일과 오늘 목표를 한 줄로 보여 주고, 누르면 그 자리에서 바꾼다. */
 export function StudyPlanBar({
   plan = DEFAULT_PLAN,
   daily,
+  track,
   onChange,
 }: {
   plan?: StudyPlan
   daily: DailySession
+  track: ExamTrackConfig
   onChange: (plan: StudyPlan) => void
 }) {
   const [open, setOpen] = useState(false)
-  const showPreset = (daysUntil(NEXT_EXAM.date) ?? -1) >= 0
+  // 날짜가 공고된 시험은 정보처리기사 실기뿐이다.
+  const showPreset = track.id === 'eip-practical' && (daysUntil(NEXT_EXAM.date) ?? -1) >= 0
   return (
     <section aria-label="학습 계획" className="rounded-2xl border bg-surface shadow-card">
       <button
@@ -113,11 +110,11 @@ export function StudyPlanBar({
           </div>
           <details className="group rounded-xl bg-sunken px-3 md:col-span-2">
             <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
-              2027~2029년 실기 기준 요약
+              {track.guide.title}
               <ChevronDown size={16} aria-hidden className="ml-auto text-muted transition-transform group-open:rotate-180" />
             </summary>
             <ul className="list-disc space-y-1 pb-3 pl-5 text-sm text-sub">
-              {EXAM_GUIDE.map((text) => (
+              {track.guide.items.map((text) => (
                 <li key={text}>{text}</li>
               ))}
             </ul>

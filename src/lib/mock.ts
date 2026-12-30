@@ -7,7 +7,7 @@ import type {
   QuestionProgress,
 } from '../types/exam.ts'
 import { gradeAnswer } from './grading.ts'
-import { nextReviewTime, PASS_SCORE, recordAttempt, summarizeMockExam } from './srs.ts'
+import { type ExamRules, judge, nextReviewTime, recordAttempt, summarizeMockExam } from './srs.ts'
 
 /** 응시 중인 모의고사. 새로고침해도 이어서 풀 수 있도록 그대로 저장한다. */
 export interface MockSession {
@@ -110,6 +110,7 @@ export function gradeSession(
   progress: ProgressMap,
   now: Date = new Date(),
   examDate?: string,
+  rules?: ExamRules,
 ): { record: MockExamRecord; progress: ProgressMap } {
   const deadline = deadlineOf(session)
   const completedAt = new Date(deadline === null ? now.getTime() : Math.min(now.getTime(), deadline))
@@ -140,7 +141,7 @@ export function gradeSession(
     completedAt,
     questions,
     answers,
-  })
+  }, rules)
   return {
     record: session.setId === undefined ? record : { ...record, setId: session.setId },
     progress: next,
@@ -173,6 +174,7 @@ export function toggleSelfOverride(
   record: MockExamRecord,
   questionId: string,
   category: CategoryId,
+  rules?: ExamRules,
 ): MockExamRecord {
   const target = record.answers.find((a) => a.questionId === questionId)
   if (!target || (target.isCorrect && !target.selfOverridden)) return record
@@ -180,18 +182,15 @@ export function toggleSelfOverride(
   const answers = record.answers.map((a) =>
     a === target ? { ...a, isCorrect, selfOverridden: isCorrect } : a,
   )
-  const score = Math.round((answers.filter((a) => a.isCorrect).length / answers.length) * 100)
   const bucket = record.categoryScores[category]
-  return {
-    ...record,
-    answers,
-    score,
-    passed: score >= PASS_SCORE,
-    categoryScores: {
-      ...record.categoryScores,
-      [category]: { ...bucket, correct: bucket.correct + (isCorrect ? 1 : -1) },
-    },
+  if (!bucket) return record
+  const categoryScores = {
+    ...record.categoryScores,
+    [category]: { ...bucket, correct: bucket.correct + (isCorrect ? 1 : -1) },
   }
+  // 과락이 풀렸을 때 예전 과락 목록이 남지 않게 빼고 다시 판정한다.
+  const { failedCategories: _old, ...rest } = record
+  return { ...rest, answers, categoryScores, ...judge(categoryScores, rules) }
 }
 
 /** 이미 기록된 마지막 시도의 판정만 바꾼다. 시도 횟수는 늘리지 않는다. */

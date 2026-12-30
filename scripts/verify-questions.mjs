@@ -9,7 +9,11 @@ import { CHEATSHEETS } from '../src/data/cheatsheets.ts'
 import { FLASHCARDS } from '../src/data/flashcards.ts'
 import { MOCK_SET_COUNTS, MOCK_SETS } from '../src/data/mockSets.ts'
 import { NCS_DOMAINS } from '../src/data/ncsDomains.ts'
-import { CATEGORIES } from '../src/data/categories.ts'
+import { ALL_CATEGORIES, CATEGORIES } from '../src/data/categories.ts'
+import { CKA } from '../src/data/tracks/cka.ts'
+import { EIP_WRITTEN } from '../src/data/tracks/eipWritten.ts'
+import { TRACK_META } from '../src/data/tracks/meta.ts'
+import { TRACKS } from '../src/data/tracks.ts'
 import { QUESTIONS } from '../src/data/questions/index.ts'
 import { blankLabels, fillBlanks } from '../src/lib/blanks.ts'
 import { QUESTION_META } from '../src/data/questions/meta.ts'
@@ -17,7 +21,7 @@ import { evaluateRubric, gradeAnswer, parseKeywordGroups } from '../src/lib/grad
 import { SUBCATEGORIES_BY_CATEGORY, validateQuestion } from '../src/lib/storage.ts'
 import { TREND_TAG } from '../src/lib/tags.ts'
 import { varSteps } from '../src/lib/trace.ts'
-import { buildIndexSource, INDEX_PATH } from './generate-question-index.mjs'
+import { buildIndexSource, buildTrackIndexSource, INDEX_PATH, TRACK_INDEX_PATH } from './generate-question-index.mjs'
 import { computeCalculations, runSql, SQL_FIXTURES, SQL_WRITING_CHECKS } from './reference-answers.mjs'
 
 const errors = []
@@ -160,9 +164,38 @@ async function verifyBlanks(q) {
   }
 }
 
+// ---------- 1-3. 4지선다의 코드와 SQL 실행 ----------
+
+const NEW_TRACKS = { 'eip-written': EIP_WRITTEN, cka: CKA }
+const newQuestions = Object.values(NEW_TRACKS).flatMap((t) => t.questions)
+const choiceCode = newQuestions.filter((q) => q.type === 'multiple-choice' && q.code)
+let choicePassed = 0
+
+/** 코드가 있는 4지선다는 실행 결과가 정답 보기와 같고 다른 보기와는 달라야 한다. */
+async function verifyChoice(q) {
+  const expected = q.choices[Number(q.answers[0]) - 1]
+  const language = q.code.language
+  const dir = join(root, q.id)
+  mkdirSync(dir)
+  try {
+    let actual
+    if (language === 'sql') {
+      if (!SQL_FIXTURES[q.id]) throw new Error('SQL 검증용 테이블이 없습니다')
+      // 보기는 한 행의 값을 쉼표로 나눠 적는다.
+      actual = runSql(SQL_FIXTURES[q.id], q.code.content).replaceAll(' ', ', ')
+    } else if (RUNNERS[language]) {
+      actual = (await RUNNERS[language](dir, `${q.code.content}\n`)).replace(/\n$/, '')
+    } else throw new Error(`실행할 수 없는 언어입니다 (${language})`)
+    if (actual !== expected) throw new Error(`실행 결과 ${JSON.stringify(actual)}, 정답 보기 ${JSON.stringify(expected)}`)
+    choicePassed += 1
+  } catch (error) {
+    fail(q.id, `4지선다 검증 실패: ${error.stderr || error.message}`)
+  }
+}
+
 try {
   // 문제끼리 서로 영향을 주지 않으므로 몇 개씩 동시에 실행한다.
-  const pending = [...codeQuestions.map((q) => () => verifyCode(q)), ...blankQuestions.map((q) => () => verifyBlanks(q))]
+  const pending = [...codeQuestions.map((q) => () => verifyCode(q)), ...blankQuestions.map((q) => () => verifyBlanks(q)), ...choiceCode.map((q) => () => verifyChoice(q))]
   const worker = async () => {
     while (pending.length > 0) await pending.shift()()
   }
@@ -420,6 +453,57 @@ for (const [i, q] of QUESTIONS.entries()) {
 const indexKb = statSync(INDEX_PATH).size / 1024
 if (indexKb > MAX_INDEX_KB) fail('문제 인덱스', `${indexKb.toFixed(1)}KB (최대 ${MAX_INDEX_KB}KB)`)
 
+// ---------- 6. 필기와 CKA 트랙 ----------
+
+checkUnique([...QUESTIONS, ...newQuestions], '모든 트랙의 문제')
+checkUnique([...FLASHCARDS, ...Object.values(NEW_TRACKS).flatMap((t) => t.flashcards)], '모든 트랙의 카드')
+checkUnique([...CHEATSHEETS, ...Object.values(NEW_TRACKS).flatMap((t) => t.cheatsheets)], '모든 트랙의 치트시트')
+if (ALL_CATEGORIES.length !== Object.values(TRACKS).reduce((sum, t) => sum + t.categories.length, 0)) {
+  fail('트랙', '영역이 빠졌거나 두 트랙에 겹쳐 있습니다')
+}
+for (const [id, content] of Object.entries(NEW_TRACKS)) {
+  const track = TRACKS[id]
+  const weights = Object.values(track.categoryWeights ?? {})
+  if (weights.length > 0 && weights.reduce((a, b) => a + b, 0) !== 100) fail(id, '영역 비중의 합이 100이 아닙니다')
+  for (const c of track.categories) {
+    for (const [label, items] of [['문제', content.questions], ['암기 카드', content.flashcards]]) {
+      if (!items.some((item) => item.category === c.id)) fail(id, `${c.label} 영역에 ${label}가 없습니다`)
+    }
+  }
+  if (content.cheatsheets.length === 0) fail(id, '치트시트가 없습니다')
+  for (const q of content.questions) {
+    for (const message of validateQuestion(q)) fail(q.id, message)
+    checkTexts(q.id, q)
+    if (q.track !== id) fail(q.id, 'track이 빠졌거나 다릅니다')
+    if (q.source !== 'builtin' || q.tags.length === 0) fail(q.id, 'source나 tags가 올바르지 않습니다')
+    if (!track.questionTypes.includes(q.type)) fail(q.id, `이 시험에 없는 유형입니다 (${q.type})`)
+    if (q.explanation.length < 40) fail(q.id, '해설이 너무 짧습니다')
+    if (q.type === 'multiple-choice' && !q.choiceExplanations) fail(q.id, '보기별 해설이 없습니다')
+    if (id === 'cka' && !q.docsRef) fail(q.id, '공식 문서 링크가 없습니다')
+    const shown = q.type === 'multiple-choice' ? q.choices[Number(q.answers[0]) - 1] : q.answers[0]
+    if (q.hints.some((h) => h.toLowerCase().includes(shown.toLowerCase()))) fail(q.id, '힌트에 정답이 들어 있습니다')
+    for (const answer of q.matchMode === 'keyword-all' ? q.answers.slice(0, 1) : q.answers) {
+      if (!gradeAnswer(answer, q).isCorrect) fail(q.id, `등록된 정답이 채점에서 오답 처리됩니다: ${answer}`)
+    }
+  }
+  for (const card of content.flashcards) {
+    checkTexts(card.id, card)
+    if (!SUBCATEGORIES_BY_CATEGORY[card.category]?.includes(card.subcategory)) fail(card.id, 'subcategory가 category에 속하지 않습니다')
+  }
+  for (const sheet of content.cheatsheets) {
+    checkTexts(sheet.id, sheet)
+    if (!track.categories.some((c) => c.id === sheet.category)) fail(sheet.id, 'category가 올바르지 않습니다')
+    for (const { heading, table } of sheet.sections) {
+      if (table && table.rows.some((row) => row.length !== table.headers.length)) fail(sheet.id, `"${heading}" 표의 열 수가 다릅니다`)
+      if (table && new Set(table.rows.map((row) => row[0])).size !== table.rows.length) fail(sheet.id, `"${heading}" 표의 첫 열에 같은 값이 있습니다`)
+    }
+  }
+  if (TRACK_META[id].map((q) => q.id).join() !== content.questions.map((q) => q.id).join()) fail(id, '목록 정보가 문제와 다릅니다')
+}
+if (buildTrackIndexSource() !== readFileSync(TRACK_INDEX_PATH, 'utf8')) {
+  fail('트랙 인덱스', '문제와 다릅니다. `pnpm generate:index`로 다시 만드세요')
+}
+
 // ---------- 결과 ----------
 
 const total = (language) => codeQuestions.filter((q) => q.subcategory === language).length
@@ -432,6 +516,7 @@ console.log(`SQL 실행: ${sqlPassed}/${sqlQuestions.length}, SQL 작성: ${writ
 console.log(`고정 모의고사: ${MOCK_SETS.length}세트 ${usedIn.size}문항, 주요항목 매핑: ${mapped}/${QUESTIONS.length + FLASHCARDS.length}건`)
 console.log(`문제 인덱스 일치: ${indexed}/${QUESTIONS.length} (${indexKb.toFixed(1)}KB)`)
 console.log(`스키마 검사: 문제 ${QUESTIONS.length}개(약술형 ${essays.length}개, 최신 경향 ${trendCount}개), 플래시카드 ${FLASHCARDS.length}장, 치트시트 ${CHEATSHEETS.length}개`)
+console.log(`필기: 문제 ${EIP_WRITTEN.questions.length}개, CKA: 문제 ${CKA.questions.length}개, 4지선다 코드·SQL 실행: ${choicePassed}/${choiceCode.length}`)
 if (errors.length > 0) {
   console.error(`\n오류 ${errors.length}건\n${errors.map((e) => `- ${e}`).join('\n')}`)
   process.exitCode = 1

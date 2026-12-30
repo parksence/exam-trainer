@@ -6,14 +6,15 @@ import {
   parseSession,
   pruneSession,
 } from '../lib/mock.ts'
+import type { StorageLike } from '../lib/storage.ts'
 
-const SESSION_KEY = 'exam-trainer:mock-session'
+export const SESSION_KEY = 'exam-trainer:mock-session'
 /** 문항 시간을 저장하는 간격. 매초 저장하지 않되, 창이 갑자기 닫혀도 이만큼만 잃는다. */
 const TIME_FLUSH_SEC = 5
 
-function load(): MockSession | null {
+export function loadMockSession(storage: StorageLike): MockSession | null {
   try {
-    return parseSession(localStorage.getItem(SESSION_KEY))
+    return parseSession(storage.getItem(SESSION_KEY))
   } catch {
     return null
   }
@@ -21,12 +22,13 @@ function load(): MockSession | null {
 
 /** 응시 중인 모의고사. 다른 탭 화면으로 이동해도 시간이 흐르고, 마감되면 자동 제출한다. */
 export function useMockSession(
+  storage: StorageLike,
   questions: ReadonlyMap<string, unknown>,
   /** 채점할 문제를 받았는지 여부. 받기 전에 시간이 끝났으면 받은 뒤에 제출한다 */
   ready: boolean,
   onSubmit: (session: MockSession, expired: boolean) => void,
 ) {
-  const [stored, setSession] = useState<MockSession | null>(load)
+  const [stored, setSession] = useState<MockSession | null>(() => loadMockSession(storage))
   const [saveFailed, setSaveFailed] = useState(false)
   const latest = useRef(stored)
   /** 아직 세션에 더하지 않은 문항 시간(초) */
@@ -40,13 +42,13 @@ export function useMockSession(
     latest.current = next
     setSession(next)
     try {
-      if (next) localStorage.setItem(SESSION_KEY, JSON.stringify(next))
-      else localStorage.removeItem(SESSION_KEY)
+      if (next) storage.setItem(SESSION_KEY, JSON.stringify(next))
+      else storage.removeItem(SESSION_KEY)
       setSaveFailed(false)
     } catch {
       setSaveFailed(true)
     }
-  }, [])
+  }, [storage])
 
   /** 모아 둔 문항 시간을 더한 최신 세션. */
   const settle = useCallback((): MockSession | null => {

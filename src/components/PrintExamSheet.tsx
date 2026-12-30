@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { splitCodeBlanks } from '../lib/blanks.ts'
-import { answerSpace, POINTS_PER_QUESTION, type PrintExam, printedAnswer } from '../lib/examPrint.ts'
-import type { Question } from '../types/exam.ts'
+import { answerSpace, type PrintExam, printedAnswer, printPoints } from '../lib/examPrint.ts'
+import type { ExamTrackConfig, Question } from '../types/exam.ts'
 import { InlineText, PromptRenderer } from './PromptRenderer.tsx'
 
 function AnswerBox({ question }: { question: Question }) {
@@ -27,7 +27,15 @@ function AnswerBox({ question }: { question: Question }) {
  * 1부는 문제지, 2부는 정답과 해설지인 A4 시험지. 화면에는 보이지 않는다.
  * 나타나면 바로 인쇄 창을 열고, 인쇄가 끝나면 onDone으로 대상을 비운다.
  */
-export default function PrintExamSheet({ exam, onDone }: { exam: PrintExam; onDone: () => void }) {
+export default function PrintExamSheet({
+  exam,
+  track,
+  onDone,
+}: {
+  exam: PrintExam
+  track: ExamTrackConfig
+  onDone: () => void
+}) {
   const done = useRef(onDone)
   useEffect(() => {
     done.current = onDone
@@ -67,14 +75,15 @@ export default function PrintExamSheet({ exam, onDone }: { exam: PrintExam; onDo
     }
   }, [exam])
 
-  const total = exam.questions.length * POINTS_PER_QUESTION
+  const points = printPoints(track.id, exam.questions.length)
+  const total = track.id === 'eip-practical' ? exam.questions.length * points : 100
   return createPortal(
     <div className="print-exam" aria-hidden>
       <section>
         <div className="exam-head">
           <h1>{exam.title}</h1>
           <p>
-            정보처리기사 실기 대비 · {exam.questions.length}문항 · 문항당 {POINTS_PER_QUESTION}점
+            {track.name} 대비 · {exam.questions.length}문항 · 문항당 {points}점
             {exam.omitted > 0 && ` · 최대 문항 수를 넘은 ${exam.omitted}문항은 뺐습니다`}
           </p>
           <dl>
@@ -96,7 +105,7 @@ export default function PrintExamSheet({ exam, onDone }: { exam: PrintExam; onDo
           {exam.questions.map((q, i) => (
             <li key={q.id} className="exam-question">
               <h2>
-                {i + 1}. <small>({POINTS_PER_QUESTION}점)</small>
+                {i + 1}. <small>({points}점)</small>
               </h2>
               <PromptRenderer text={q.prompt} />
               {q.code && (
@@ -111,6 +120,15 @@ export default function PrintExamSheet({ exam, onDone }: { exam: PrintExam; onDo
                   <b>실행 결과</b>
                   <pre>{q.expectedOutput}</pre>
                 </div>
+              )}
+              {q.choices && (
+                <ol className="exam-choices">
+                  {q.choices.map((choice, j) => (
+                    <li key={choice}>
+                      {j + 1}. {choice}
+                    </li>
+                  ))}
+                </ol>
               )}
               <AnswerBox question={q} />
             </li>

@@ -1,17 +1,17 @@
 import { Check, X } from 'lucide-react'
-import { type KeyboardEvent, lazy, type ReactNode, type Ref, Suspense, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, type Ref, useState } from 'react'
 import { CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
-import { blankLabels, joinBlanks, splitBlanks } from '../lib/blanks.ts'
+import { blankLabels, isBlankType, joinBlanks, splitBlanks } from '../lib/blanks.ts'
 import { TYPE_LABELS } from '../lib/format.ts'
 import { evaluateRubric } from '../lib/grading.ts'
-import type { Question } from '../types/exam.ts'
+import type { Flashcard, Question } from '../types/exam.ts'
+import { ChoiceInput, ChoiceResult } from './ChoiceInput.tsx'
 import { CodeBlock, type LineMark } from './CodeBlock.tsx'
+import { DocsCard, LocalLab } from './DocsAndLab.tsx'
 import { InlineText, PromptRenderer } from './PromptRenderer.tsx'
+import RelatedCards from './RelatedCards.tsx'
 import { TraceStepper } from './TraceStepper.tsx'
 import { Badge, CONTROL_SIZE, cx, FIELD_CLASS } from './ui.tsx'
-
-// 카드 본문이 첫 화면 번들에 들어가지 않도록 해설을 볼 때 불러온다.
-const RelatedCards = lazy(() => import('./RelatedCards.tsx'))
 
 export function QuestionBadges({ question }: { question: Question }) {
   return (
@@ -123,20 +123,36 @@ export function AnswerInput({
   onChange,
   onSubmit,
   inputRef,
+  memoryKey,
 }: {
   question: Question
   value: string
   onChange: (value: string) => void
   onSubmit: () => void
   inputRef?: Ref<HTMLInputElement & HTMLTextAreaElement>
+  /** 4지선다에서 지운 보기를 기억할 이름 */
+  memoryKey?: string
 }) {
-  const labels = question.type === 'code-blank' ? blankLabels(question.code?.content) : []
+  if (question.type === 'multiple-choice') {
+    return (
+      <ChoiceInput
+        choices={question.choices ?? []}
+        value={value}
+        onChange={onChange}
+        onSubmit={onSubmit}
+        inputRef={inputRef as Ref<HTMLDivElement> | undefined}
+        memoryKey={memoryKey}
+      />
+    )
+  }
+  const labels = isBlankType(question.type) ? blankLabels(question.code?.content) : []
   if (labels.length > 0) {
     return (
       <BlankInputs labels={labels} value={value} onChange={onChange} onSubmit={onSubmit} inputRef={inputRef} />
     )
   }
   const essay = question.type === 'essay'
+  const cli = question.type === 'cli-command'
   const multiline = isMultilineAnswer(question)
   const onKeyDown = (e: KeyboardEvent) => {
     // 한글 조합 중의 Enter는 글자를 확정하는 입력이므로 제출하지 않는다.
@@ -173,9 +189,11 @@ export function AnswerInput({
       {...shared}
       type="text"
       enterKeyHint="done"
-      placeholder={question.matchMode === 'keyword-all' ? '여러 개면 쉼표로 구분' : '답을 입력'}
+      placeholder={
+        cli ? 'kubectl ...' : question.matchMode === 'keyword-all' ? '여러 개면 쉼표로 구분' : '답을 입력'
+      }
       onChange={(e) => onChange(e.target.value)}
-      className={cx(FIELD_CLASS, CONTROL_SIZE)}
+      className={cx(FIELD_CLASS, CONTROL_SIZE, cli && 'font-mono')}
     />
   )
 }
@@ -192,7 +210,8 @@ export function AnswerCompare({
 }) {
   const box = 'min-w-0 rounded-xl px-3 py-2'
   if (question.type === 'essay') return <EssayCompare question={question} userAnswer={userAnswer} />
-  const labels = question.type === 'code-blank' ? blankLabels(question.code?.content) : []
+  if (question.type === 'multiple-choice') return <ChoiceResult question={question} userAnswer={userAnswer} />
+  const labels = isBlankType(question.type) ? blankLabels(question.code?.content) : []
   /** 빈칸 문제는 어느 칸의 답인지 기호를 붙여 줄마다 보여 준다. */
   const show = (answer: string) =>
     labels.length === 0
@@ -204,13 +223,13 @@ export function AnswerCompare({
     <dl className="grid gap-2 sm:grid-cols-2">
       <div className={cx(box, correct ? 'bg-ok-soft' : 'bg-bad-soft')}>
         <dt className={cx('text-xs font-semibold', correct ? 'text-ok' : 'text-bad')}>내 답</dt>
-        <dd className="mt-0.5 font-mono text-sm whitespace-pre-wrap">
+        <dd className="mt-0.5 font-mono text-sm break-words whitespace-pre-wrap">
           {userAnswer.trim() === '' ? <span className="text-sub">미응답</span> : show(userAnswer)}
         </dd>
       </div>
       <div className={cx(box, 'bg-sunken')}>
         <dt className="text-xs font-semibold text-sub">정답</dt>
-        <dd className="mt-0.5 font-mono text-sm font-semibold whitespace-pre-wrap">
+        <dd className="mt-0.5 font-mono text-sm font-semibold break-words whitespace-pre-wrap">
           {show(question.answers[0]!)}
         </dd>
       </div>
@@ -266,10 +285,12 @@ function EssayCompare({ question, userAnswer }: { question: Question; userAnswer
 
 export function Explanation({
   question,
+  flashcards,
   wrong,
   onMarkChange,
 }: {
   question: Question
+  flashcards: readonly Flashcard[]
   /** 틀린 문제면 관련 암기 카드를 펼쳐 둔다. */
   wrong: boolean
   onMarkChange: (mark: LineMark | undefined) => void
@@ -283,19 +304,27 @@ export function Explanation({
         </p>
       </section>
       <TraceStepper question={question} onMarkChange={onMarkChange} />
-      <Suspense fallback={null}>
-        <RelatedCards question={question} wrong={wrong} />
-      </Suspense>
+      {question.docsRef && <DocsCard docs={question.docsRef} />}
+      {question.localLab && <LocalLab script={question.localLab} />}
+      <RelatedCards question={question} flashcards={flashcards} wrong={wrong} />
     </>
   )
 }
 
 /** 모의고사 결과에서 펼쳐 보는 문항 해설. */
-export function QuestionReview({ question, wrong }: { question: Question; wrong: boolean }) {
+export function QuestionReview({
+  question,
+  flashcards,
+  wrong,
+}: {
+  question: Question
+  flashcards: readonly Flashcard[]
+  wrong: boolean
+}) {
   const [mark, setMark] = useState<LineMark>()
   return (
     <QuestionSplit question={question} mark={mark}>
-      <Explanation question={question} wrong={wrong} onMarkChange={setMark} />
+      <Explanation question={question} flashcards={flashcards} wrong={wrong} onMarkChange={setMark} />
     </QuestionSplit>
   )
 }

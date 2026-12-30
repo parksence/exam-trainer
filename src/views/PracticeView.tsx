@@ -19,10 +19,11 @@ import {
   Select,
 } from '../components/ui.tsx'
 import { NCS_BY_ID } from '../data/ncsDomains.ts'
-import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
+import { CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
 import { QUESTION_META } from '../data/questions/meta.ts'
 import type { LoadedStore } from '../hooks/useExamStore.ts'
 import { MAX_PRINT_QUESTIONS, practicePrintTitle, type PrintExam, toPrintExam } from '../lib/examPrint.ts'
+import { isBlankType } from '../lib/blanks.ts'
 import { isShortcut } from '../lib/gestures.ts'
 import { gradeAnswer, type GradeResult } from '../lib/grading.ts'
 import { buildPracticeList, type PracticeFilters, type PracticeMode } from '../lib/practice.ts'
@@ -75,6 +76,7 @@ export function PracticeView({
   focusId?: string
   onPrint: (exam: PrintExam | null) => void
 }) {
+  const { categories } = store.track
   const daily = buildDailySession(store.questions, store.state.progress, store.state.studyPlan)
   const makeIds = (filters: PracticeFilters, beyondGoal: boolean) =>
     (isDaily(filters) && !beyondGoal
@@ -131,7 +133,8 @@ export function PracticeView({
 
   // 새로고침하거나 창을 닫아도 보던 목록과 문제로 돌아오게 한다.
   const currentId = question?.id
-  useEffect(() => savePosition(filters, currentId), [filters, currentId])
+  const { local } = store
+  useEffect(() => savePosition(filters, currentId, local), [filters, currentId, local])
 
   const mark = (q: Question) => {
     const o = outcomes[q.id]
@@ -181,7 +184,7 @@ export function PracticeView({
           }
         >
           <option value="all">모든 영역</option>
-          {CATEGORIES.map((c) => (
+          {categories.map((c) => (
             <option key={c.id} value={c.id}>
               {c.label}
             </option>
@@ -197,7 +200,7 @@ export function PracticeView({
         >
           <option value="all">모든 과목</option>
           {(filters.category === 'all'
-            ? CATEGORIES.flatMap((c) => c.subcategories)
+            ? categories.flatMap((c) => c.subcategories)
             : CATEGORY_BY_ID[filters.category].subcategories
           ).map((s) => (
             <option key={s} value={s}>
@@ -220,23 +223,25 @@ export function PracticeView({
             </option>
           ))}
         </Select>
-        <Button
-          variant={trendOnly ? 'primary' : 'secondary'}
-          aria-pressed={trendOnly}
-          onClick={() =>
-            rebuild(
-              trendOnly
-                ? { ...filters, tag: undefined }
-                : { mode: 'all', category: 'all', subcategory: 'all', difficulty: 0, tag: TREND_TAG },
-            )
-          }
-        >
-          <TrendingUp size={16} aria-hidden />
-          최신 경향만 ({TREND_COUNT})
-        </Button>
+        {store.track.id === 'eip-practical' && (
+          <Button
+            variant={trendOnly ? 'primary' : 'secondary'}
+            aria-pressed={trendOnly}
+            onClick={() =>
+              rebuild(
+                trendOnly
+                  ? { ...filters, tag: undefined }
+                  : { mode: 'all', category: 'all', subcategory: 'all', difficulty: 0, tag: TREND_TAG },
+              )
+            }
+          >
+            <TrendingUp size={16} aria-hidden />
+            최신 경향만 ({TREND_COUNT})
+          </Button>
+        )}
         <Button
           disabled={list.length === 0}
-          onClick={() => onPrint(toPrintExam(practicePrintTitle(filters), list))}
+          onClick={() => onPrint(toPrintExam(`${store.track.shortName} ${practicePrintTitle(filters)}`, list))}
         >
           <Printer size={16} aria-hidden />
           시험지 인쇄
@@ -381,7 +386,7 @@ function PracticeCard({
   onNext: (viaKeyboard: boolean) => void
 }) {
   const progress = store.state.progress[question.id]
-  const [answer, setAnswer] = useState(() => loadPracticeSession().drafts[question.id] ?? '')
+  const [answer, setAnswer] = useState(() => loadPracticeSession(store.local).drafts[question.id] ?? '')
   const [hintCount, setHintCount] = useState(0)
   const [result, setResult] = useState<GradeResult | null>(null)
   const [emptyWarning, setEmptyWarning] = useState(false)
@@ -393,7 +398,7 @@ function PracticeCard({
   const [mark, setMark] = useState<LineMark>()
   const [tracing, setTracing] = useState(false)
   // 빈칸 문제의 변수 값은 답을 짐작하게 하므로 채점한 뒤에만 추적한다.
-  const canTrace = question.type !== 'code-blank' && varSteps(question).length > 0
+  const canTrace = !isBlankType(question.type) && varSteps(question).length > 0
   const resultRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
 
@@ -426,7 +431,7 @@ function PracticeCard({
     setBefore(progress)
     setResult(graded)
     store.record(question.id, outcome)
-    saveDraft(question.id, '')
+    saveDraft(question.id, '', store.local)
     onOutcome(outcome)
   }
   const giveUp = () => {
@@ -440,7 +445,7 @@ function PracticeCard({
   }
   const undo = () => {
     store.restoreProgress(question.id, before)
-    saveDraft(question.id, answer)
+    saveDraft(question.id, answer, store.local)
     setResult(null)
     setUndoable(false)
     setUndone(true)
@@ -494,14 +499,14 @@ function PracticeCard({
               value={answer}
               onChange={(v) => {
                 setAnswer(v)
-                saveDraft(question.id, v)
+                saveDraft(question.id, v, store.local)
                 setEmptyWarning(false)
               }}
               onSubmit={submit}
             />
             {emptyWarning && (
               <p role="alert" className="text-sm text-bad">
-                답을 입력하세요.
+                {question.type === 'multiple-choice' ? '보기를 고르세요.' : '답을 입력하세요.'}
               </p>
             )}
             <div className="flex flex-wrap gap-2">
@@ -525,7 +530,7 @@ function PracticeCard({
               </Button>
             </div>
             <p role="status" className={cx('text-sm text-sub', !undone && 'sr-only')}>
-              {undone && '기록을 취소했습니다. 이어서 답을 입력하세요.'}
+              {undone && '기록을 취소했습니다. 이어서 답을 써 보세요.'}
             </p>
             {hintCount > 0 && (
               <ol className="space-y-1.5" aria-live="polite">
@@ -540,7 +545,7 @@ function PracticeCard({
             {tracing && <TracePractice question={question} beforeSubmit onMarkChange={setMark} />}
             <Scratchpad
               storageKey={`practice:${question.id}`}
-              defaultTab={question.code ? 'table' : 'memo'}
+              defaultTab={question.code && question.code.language !== 'yaml' ? 'table' : 'memo'}
             />
           </>
         ) : (
@@ -586,7 +591,7 @@ function PracticeCard({
                 <ChevronRight size={16} aria-hidden />
               </Button>
               <Button onClick={onRetry}>다시 풀기</Button>
-              {!passed && answer.trim() !== '' && (
+              {!passed && answer.trim() !== '' && question.type !== 'multiple-choice' && (
                 <Button onClick={accept}>정답으로 인정 (자가 채점)</Button>
               )}
             </div>
@@ -595,6 +600,7 @@ function PracticeCard({
             </p>
             <Explanation
               question={question}
+              flashcards={store.flashcards}
               wrong={!passed}
               onMarkChange={setMark}
             />

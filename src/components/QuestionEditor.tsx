@@ -1,17 +1,21 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
+import { CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
 import {
-  EMPTY_FORM,
+  emptyForm,
+  fixedMode,
   type QuestionForm,
   toDraft,
   toForm,
   type TraceRow,
   validateDraft,
+  withType,
 } from '../lib/customForm.ts'
+import { isBlankType } from '../lib/blanks.ts'
 import { MATCH_MODE_LABELS, TYPE_LABELS } from '../lib/format.ts'
 import type { CustomQuestionDraft } from '../lib/storage.ts'
-import type { CategoryId, Question } from '../types/exam.ts'
+import type { CategoryId, ExamTrackConfig, MatchMode, Question, QuestionType } from '../types/exam.ts'
+import { LANGUAGE_LABELS } from './CodeBlock.tsx'
 import { Button, CONTROL_SIZE, cx, FIELD_CLASS, Panel, Select } from './ui.tsx'
 
 function Field({
@@ -37,31 +41,42 @@ function Field({
 const INPUT = cx(FIELD_CLASS, CONTROL_SIZE)
 const TEXTAREA = cx(FIELD_CLASS, 'block resize-y py-2')
 
-const entries = <K extends string>(labels: Record<K, string>) =>
-  (Object.keys(labels) as K[]).map((value) => (
+const entries = <K extends string>(labels: Record<K, string>, keys = Object.keys(labels) as K[]) =>
+  keys.map((value) => (
     <option key={value} value={value}>
       {labels[value]}
     </option>
   ))
 
+const FREE_MODES = (Object.keys(MATCH_MODE_LABELS) as MatchMode[]).filter(
+  (mode) => mode !== 'choice-index' && mode !== 'cli-equivalent',
+)
+
 export function QuestionEditor({
   question,
+  track,
   onSave,
   onCancel,
 }: {
   /** 없으면 새 문제 */
   question?: Question
+  track: ExamTrackConfig
   onSave: (draft: CustomQuestionDraft) => void
   onCancel: () => void
 }) {
-  const [form, setForm] = useState<QuestionForm>(() => (question ? toForm(question) : EMPTY_FORM))
+  const [form, setForm] = useState<QuestionForm>(() => (question ? toForm(question) : emptyForm(track)))
   const [errors, setErrors] = useState<string[]>([])
   const errorRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (errors.length > 0) errorRef.current?.focus()
   }, [errors])
 
-  const blank = form.type === 'code-blank'
+  const blank = isBlankType(form.type)
+  const choice = form.type === 'multiple-choice'
+  const cli = form.type === 'cli-command'
+  const mode = fixedMode(form.type)
+  /** 가져온 문제가 이 시험에서 쓰지 않는 유형이어도 고칠 수 있게 목록에 남긴다. */
+  const types = [...new Set<QuestionType>([...track.questionTypes, form.type])]
   const patch = (change: Partial<QuestionForm>) => setForm((f) => ({ ...f, ...change }))
   const patchTrace = (index: number, change: Partial<TraceRow>) =>
     patch({ trace: form.trace.map((row, i) => (i === index ? { ...row, ...change } : row)) })
@@ -110,7 +125,7 @@ export function QuestionEditor({
                 patch({ category, subcategory: CATEGORY_BY_ID[category].subcategories[0]! })
               }}
             >
-              {CATEGORIES.map((c) => (
+              {track.categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.label}
                 </option>
@@ -134,18 +149,9 @@ export function QuestionEditor({
             <Select
               label="유형"
               value={form.type}
-              onChange={(e) => {
-                const type = e.target.value as QuestionForm['type']
-                // 약술형은 필수 키워드로만 채점한다.
-                // 코드 빈칸은 칸의 순서대로 채점한다.
-                patch(
-                  type === 'essay' || type === 'code-blank'
-                    ? { type, matchMode: 'keyword-all', ordered: type === 'code-blank' }
-                    : { type },
-                )
-              }}
+              onChange={(e) => patch(withType(form, e.target.value as QuestionType))}
             >
-              {entries(TYPE_LABELS)}
+              {entries(TYPE_LABELS, types)}
             </Select>
           </Field>
           <Field label="난이도">
@@ -185,10 +191,7 @@ export function QuestionEditor({
               }
             >
               <option value="">없음</option>
-              <option value="c">C</option>
-              <option value="java">Java</option>
-              <option value="python">Python</option>
-              <option value="sql">SQL</option>
+              {entries(LANGUAGE_LABELS)}
             </Select>
           </Field>
           {form.codeLanguage && (
@@ -221,16 +224,55 @@ export function QuestionEditor({
           </Field>
         )}
 
+        {choice && (
+          <fieldset className="space-y-2">
+            <legend className="mb-1 text-sm font-semibold">보기 4개와 정답</legend>
+            {form.choices.map((text, i) => {
+              const n = String(i + 1)
+              const set = (list: string[], value: string) => list.map((v, j) => (j === i ? value : v))
+              return (
+                <div key={n} className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1.5 rounded-xl bg-sunken p-2 md:grid-cols-[auto_1fr_1fr]">
+                  <label className="flex min-h-11 items-center gap-1.5 px-1 text-sm font-semibold md:min-h-9">
+                    <input
+                      type="radio"
+                      name="choice-answer"
+                      aria-label={`${n}번을 정답으로`}
+                      className="size-4 accent-accent-solid"
+                      checked={form.answer === n}
+                      onChange={() => patch({ answer: n })}
+                    />
+                    {n}
+                  </label>
+                  <input
+                    aria-label={`보기 ${n}`}
+                    placeholder={`보기 ${n}`}
+                    className={INPUT}
+                    value={text}
+                    onChange={(e) => patch({ choices: set(form.choices, e.target.value) })}
+                  />
+                  <input
+                    aria-label={`보기 ${n} 해설`}
+                    placeholder="맞거나 틀린 이유 (선택)"
+                    className={cx(INPUT, 'col-start-2 md:col-start-3')}
+                    value={form.choiceNotes[i]}
+                    onChange={(e) => patch({ choiceNotes: set(form.choiceNotes, e.target.value) })}
+                  />
+                </div>
+              )
+            })}
+          </fieldset>
+        )}
+
         <div className="grid gap-3 md:grid-cols-2">
           <div className="space-y-2">
             <Field label="채점 방식">
               <Select
                 label="채점 방식"
                 value={form.matchMode}
-                disabled={form.type === 'essay' || blank}
+                disabled={mode !== undefined}
                 onChange={(e) => patch({ matchMode: e.target.value as QuestionForm['matchMode'] })}
               >
-                {entries(MATCH_MODE_LABELS)}
+                {entries(MATCH_MODE_LABELS, mode ? [mode] : FREE_MODES)}
               </Select>
             </Field>
             {form.matchMode === 'keyword-all' && form.type !== 'essay' && !blank && (
@@ -248,48 +290,54 @@ export function QuestionEditor({
           <Field label="태그 (선택)" help="쉼표로 구분">
             <input className={INPUT} value={form.tags} onChange={(e) => patch({ tags: e.target.value })} />
           </Field>
-          <Field
-            label={form.type === 'essay' ? '모범 답안' : '대표 정답'}
-            help={
-              form.type === 'essay'
-                ? '채점 뒤에 보여 줄 2~3문장'
-                : blank
-                  ? '㉠부터 순서대로 쉼표로 구분'
+          {!choice && (
+            <Field
+              label={form.type === 'essay' ? '모범 답안' : '대표 정답'}
+              help={
+                form.type === 'essay'
+                  ? '채점 뒤에 보여 줄 2~3문장'
+                  : blank
+                    ? '㉠부터 순서대로 쉼표로 구분'
+                    : form.matchMode === 'keyword-all'
+                    ? '필요한 키워드를 쉼표로 구분'
+                    : cli
+                      ? '별칭과 플래그 순서가 달라도 정답으로 처리'
+                      : undefined
+              }
+            >
+              <textarea
+                rows={3}
+                spellCheck={false}
+                className={cx(TEXTAREA, 'font-mono')}
+                value={form.answer}
+                onChange={(e) => patch({ answer: e.target.value })}
+              />
+            </Field>
+          )}
+          {!choice && (
+            <Field
+              label={form.type === 'essay' ? '필수 키워드' : '추가 허용 정답 (선택)'}
+              help={
+                form.type === 'essay'
+                  ? '첫 줄에 쉼표로 구분. 동의어는 갱신|수정, 중복 처럼 구분'
+                  : form.matchMode === 'exact-multiline'
+                  ? '정답이 여러 개면 --- 만 쓴 줄로 구분'
+                  : blank
+                    ? '빈칸 수만큼 쉼표로 구분. 같은 칸의 다른 답은 *a|a[0] 처럼 구분'
                   : form.matchMode === 'keyword-all'
-                  ? '필요한 키워드를 쉼표로 구분'
-                  : undefined
-            }
-          >
-            <textarea
-              rows={3}
-              spellCheck={false}
-              className={cx(TEXTAREA, 'font-mono')}
-              value={form.answer}
-              onChange={(e) => patch({ answer: e.target.value })}
-            />
-          </Field>
-          <Field
-            label={form.type === 'essay' ? '필수 키워드' : '추가 허용 정답 (선택)'}
-            help={
-              form.type === 'essay'
-                ? '첫 줄에 쉼표로 구분. 동의어는 갱신|수정, 중복 처럼 구분'
-                : form.matchMode === 'exact-multiline'
-                ? '정답이 여러 개면 --- 만 쓴 줄로 구분'
-                : blank
-                  ? '빈칸 수만큼 쉼표로 구분. 같은 칸의 다른 답은 *a|a[0] 처럼 구분'
-                : form.matchMode === 'keyword-all'
-                  ? '한 줄에 하나씩. 동의어는 스텁|stub, 드라이버|driver 처럼 구분'
-                  : '한 줄에 하나씩'
-            }
-          >
-            <textarea
-              rows={3}
-              spellCheck={false}
-              className={cx(TEXTAREA, 'font-mono')}
-              value={form.extraAnswers}
-              onChange={(e) => patch({ extraAnswers: e.target.value })}
-            />
-          </Field>
+                    ? '한 줄에 하나씩. 동의어는 스텁|stub, 드라이버|driver 처럼 구분'
+                    : '한 줄에 하나씩'
+              }
+            >
+              <textarea
+                rows={3}
+                spellCheck={false}
+                className={cx(TEXTAREA, 'font-mono')}
+                value={form.extraAnswers}
+                onChange={(e) => patch({ extraAnswers: e.target.value })}
+              />
+            </Field>
+          )}
           {form.type === 'essay' && (
             <Field
               label="키워드 표시 이름 (선택)"

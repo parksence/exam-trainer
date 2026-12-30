@@ -8,7 +8,6 @@ import {
   type ScorePoint,
 } from '../lib/analytics.ts'
 import { formatDateTime } from '../lib/format.ts'
-import { PASS_SCORE } from '../lib/srs.ts'
 import type { AppState } from '../lib/storage.ts'
 import { parseLocalDate } from '../lib/studyPlan.ts'
 import { Badge, cx, Panel } from './ui.tsx'
@@ -123,7 +122,7 @@ function useWidth() {
   return [ref, width] as const
 }
 
-function TrendChart({ points }: { points: ScorePoint[] }) {
+function TrendChart({ points, passScore }: { points: ScorePoint[]; passScore: number }) {
   const [ref, width] = useWidth()
   const last = points.length - 1
   const [chosen, setChosen] = useState<number>()
@@ -163,18 +162,18 @@ function TrendChart({ points }: { points: ScorePoint[] }) {
           <line
             x1={PAD.left}
             x2={width - PAD.right}
-            y1={y(PASS_SCORE)}
-            y2={y(PASS_SCORE)}
+            y1={y(passScore)}
+            y2={y(passScore)}
             strokeDasharray="4 4"
             className="stroke-muted"
           />
-          {[0, PASS_SCORE, 100].map((v) => (
+          {[0, passScore, 100].map((v) => (
             <text
               key={v}
               x={PAD.left - 6}
               y={y(v) + 4}
               textAnchor="end"
-              className={cx('text-[11px] tabular-nums', v === PASS_SCORE ? 'fill-ink font-bold' : 'fill-muted')}
+              className={cx('text-[11px] tabular-nums', v === passScore ? 'fill-ink font-bold' : 'fill-muted')}
             >
               {v}
             </text>
@@ -234,7 +233,7 @@ function TrendChart({ points }: { points: ScorePoint[] }) {
   )
 }
 
-function ScoreTrendPanel({ mockExams }: { mockExams: AppState['mockExams'] }) {
+function ScoreTrendPanel({ mockExams, passScore }: { mockExams: AppState['mockExams']; passScore: number }) {
   const points = useMemo(() => buildScoreTrend(mockExams), [mockExams])
   const best = Math.max(...points.map((p) => p.score))
   return (
@@ -242,26 +241,26 @@ function ScoreTrendPanel({ mockExams }: { mockExams: AppState['mockExams'] }) {
       <h2 className="text-[15px] font-bold">모의고사 점수 추이</h2>
       {points.length === 0 ? (
         <p className="mt-1 text-sm text-muted">
-          모의고사를 한 번 보면 점수가 여기에 표시됩니다. 점선은 합격선 {PASS_SCORE}점입니다.
+          모의고사를 한 번 보면 점수가 여기에 표시됩니다. 점선은 합격선 {passScore}점입니다.
         </p>
       ) : (
         <>
           <p className="mt-1 text-xs text-muted tabular-nums">
-            {points.length}회 응시 · 최고 {best}점 · 점선은 합격선 {PASS_SCORE}점
+            {points.length}회 응시 · 최고 {best}점 · 점선은 합격선 {passScore}점
             {points.length > MAX_POINTS && ` · 최근 ${MAX_POINTS}회만 표시`}
           </p>
-          <TrendChart points={points.slice(-MAX_POINTS)} />
+          <TrendChart points={points.slice(-MAX_POINTS)} passScore={passScore} />
         </>
       )}
     </Panel>
   )
 }
 
-export function StudyCharts({ state }: { state: AppState }) {
+export function StudyCharts({ state, passScore }: { state: AppState; passScore: number }) {
   return (
     <section aria-label="학습 추이" className="grid gap-2.5 lg:grid-cols-2">
       <ActivityPanel state={state} />
-      <ScoreTrendPanel mockExams={state.mockExams} />
+      <ScoreTrendPanel mockExams={state.mockExams} passScore={passScore} />
     </section>
   )
 }

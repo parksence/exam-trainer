@@ -3,6 +3,8 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { QUESTIONS } from '../src/data/questions/index.ts'
+import { CKA } from '../src/data/tracks/cka.ts'
+import { EIP_WRITTEN } from '../src/data/tracks/eipWritten.ts'
 
 const TYPE_CODES = {
   'code-trace': 't',
@@ -11,10 +13,13 @@ const TYPE_CODES = {
   calculation: 'c',
   'short-answer': 'a',
   essay: 'e',
+  'multiple-choice': 'm',
+  'cli-command': 'k',
+  'yaml-blank': 'y',
 }
 
 /** 세부 과목마다 "id|유형 난이도|제목|태그" 한 줄씩. 순서는 전체 문제와 같다. */
-export function buildIndexSource(questions = QUESTIONS) {
+function buildGroups(questions) {
   const groups = []
   for (const q of questions) {
     const texts = [q.id, q.title, ...q.tags]
@@ -24,20 +29,41 @@ export function buildIndexSource(questions = QUESTIONS) {
     if (groups.at(-1)?.key !== q.subcategory) groups.push({ key: q.subcategory, rows: [] })
     groups.at(-1).rows.push([q.id, `${TYPE_CODES[q.type]}${q.difficulty}`, q.title, q.tags.join(',')].join('|'))
   }
+  return groups.map((g) => `  [\n    '${g.key}',\n    \`${g.rows.join('\n')}\`,\n  ],`).join('\n')
+}
+
+export function buildIndexSource(questions = QUESTIONS) {
   return `// scripts/generate-question-index.mjs가 만든 파일입니다. 직접 고치지 마세요.
 import type { Subcategory } from '../../types/exam.ts'
 
 /** 이어진 세부 과목마다 "id|유형 난이도|제목|태그"를 한 줄씩 적는다. 읽는 쪽은 meta.ts이다. */
 export const INDEX: ReadonlyArray<readonly [Subcategory, string]> = [
-${groups.map((g) => `  [\n    '${g.key}',\n    \`${g.rows.join('\n')}\`,\n  ],`).join('\n')}
+${buildGroups(questions)}
+]
+`
+}
+
+/** 정보처리기사 실기를 뺀 나머지 트랙의 목록 정보 */
+export function buildTrackIndexSource() {
+  return `// scripts/generate-question-index.mjs가 만든 파일입니다. 직접 고치지 마세요.
+import type { QuestionIndex } from '../questions/meta.ts'
+
+export const WRITTEN_INDEX: QuestionIndex = [
+${buildGroups(EIP_WRITTEN.questions)}
+]
+
+export const CKA_INDEX: QuestionIndex = [
+${buildGroups(CKA.questions)}
 ]
 `
 }
 
 export const INDEX_PATH = join(import.meta.dirname, '..', 'src', 'data', 'questions', 'indexData.ts')
+export const TRACK_INDEX_PATH = join(import.meta.dirname, '..', 'src', 'data', 'tracks', 'indexData.ts')
 
 if (process.argv[1] === import.meta.filename) {
   const source = buildIndexSource()
   writeFileSync(INDEX_PATH, source)
-  console.log(`문제 인덱스 생성: ${QUESTIONS.length}문항, ${(Buffer.byteLength(source) / 1024).toFixed(1)}KB`)
+  writeFileSync(TRACK_INDEX_PATH, buildTrackIndexSource())
+  console.log(`문제 인덱스 생성: 실기 ${QUESTIONS.length}문항, 필기 ${EIP_WRITTEN.questions.length}문항, CKA ${CKA.questions.length}문항, 실기 인덱스 ${(Buffer.byteLength(source) / 1024).toFixed(1)}KB`)
 }

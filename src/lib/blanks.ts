@@ -1,3 +1,9 @@
+import type { QuestionType } from '../types/exam.ts'
+
+/** 코드의 빈칸마다 답을 하나씩 쓰는 유형인지 확인한다. 입력, 채점, 인쇄 방식이 모두 같다. */
+export const isBlankType = (type: QuestionType | undefined): boolean =>
+  type === 'code-blank' || type === 'yaml-blank'
+
 /** 코드 안의 ( ㉠ ) 같은 빈칸. 같은 기호가 여러 번 나오면 같은 답이 들어간다. */
 const BLANK = /\(\s*([㉠-㉭])\s*\)/g
 

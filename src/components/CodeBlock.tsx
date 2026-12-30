@@ -5,7 +5,14 @@ import { highlight, type TokenType } from '../lib/highlight.ts'
 import type { CodeLanguage } from '../types/exam.ts'
 import { cx } from './ui.tsx'
 
-const LANGUAGE_LABELS: Record<CodeLanguage, string> = { c: 'C', java: 'Java', python: 'Python', sql: 'SQL' }
+export const LANGUAGE_LABELS: Record<CodeLanguage, string> = {
+  c: 'C',
+  java: 'Java',
+  python: 'Python',
+  sql: 'SQL',
+  yaml: 'YAML',
+  bash: 'Bash',
+}
 
 const TOKEN_CLASS: Record<TokenType, string | undefined> = {
   plain: undefined,

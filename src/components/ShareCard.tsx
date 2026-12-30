@@ -1,8 +1,8 @@
 import { Copy, QrCode } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createQr, MAX_QR_LENGTH } from '../lib/qrSvg.ts'
-import { decodeShareCode, encodeShareCode } from '../lib/shareCode.ts'
-import type { AppState } from '../lib/storage.ts'
+import { decodeMultiShareCode, encodeMultiShareCode } from '../lib/shareCode.ts'
+import type { MultiParseResult, MultiTrackState } from '../lib/storage.ts'
 import { Button, cx, FIELD_CLASS, Panel } from './ui.tsx'
 
 const formatSize = (bytes: number) => (bytes < 1024 ? `${bytes}바이트` : `${(bytes / 1024).toFixed(1)}KB`)
@@ -16,16 +16,18 @@ const CODE_PROPS = {
   className: cx(FIELD_CLASS, 'block resize-y py-2 font-mono break-all'),
 }
 
+export type Incoming = Omit<Extract<MultiParseResult, { ok: true }>, 'ok'>
+
 /** 서버 없이 다른 기기로 옮긴다. 코드는 이 브라우저 안에서만 만들고 푼다. */
 export function ShareCard({
   state,
   onIncoming,
 }: {
-  state: AppState
-  onIncoming: (name: string, state: AppState) => void
+  state: MultiTrackState
+  onIncoming: (name: string, data: Incoming) => void
 }) {
   /** 코드를 만든 시점의 상태. 그 뒤에 더 풀었으면 코드가 낡은 것이다. */
-  const [made, setMade] = useState<{ code: string; from: AppState } | null>(null)
+  const [made, setMade] = useState<{ code: string; from: MultiTrackState } | null>(null)
   const [copied, setCopied] = useState<'copied' | 'failed' | null>(null)
   const [input, setInput] = useState('')
   const [errors, setErrors] = useState<string[]>([])
@@ -39,7 +41,7 @@ export function ShareCard({
 
   const make = async () => {
     setCopied(null)
-    setMade({ code: await encodeShareCode(state), from: state })
+    setMade({ code: await encodeMultiShareCode(state), from: state })
   }
   const copy = async () => {
     try {
@@ -52,11 +54,11 @@ export function ShareCard({
     }
   }
   const load = async () => {
-    const result = await decodeShareCode(input)
+    const result = await decodeMultiShareCode(input)
     setErrors(result.ok ? [] : result.errors)
     if (!result.ok) return
     setInput('')
-    onIncoming('공유 코드로 가져온 데이터', result.state)
+    onIncoming('공유 코드로 가져온 데이터', result)
   }
 
   const qr = made && createQr(made.code)
@@ -65,7 +67,7 @@ export function ShareCard({
       <div>
         <h3 className="text-[15px] font-bold">다른 기기로 옮기기 (공유 코드 · QR)</h3>
         <p className="mt-1 text-sm text-sub">
-          학습 데이터를 코드로 바꿔 다른 기기에 붙여 넣습니다. 코드에는 메모와 나만의 문제까지 모두
+          세 시험의 학습 데이터를 코드 하나로 바꿔 다른 기기에 붙여 넣습니다. 코드에는 메모와 나만의 문제까지 모두
           들어 있으니 다른 사람에게 보내지 마세요.
         </p>
       </div>
@@ -139,7 +141,7 @@ export function ShareCard({
           <span className="mb-1 block font-semibold">공유 코드로 가져오기</span>
           <textarea
             {...CODE_PROPS}
-            placeholder="ET2Z:로 시작하는 코드"
+            placeholder="ET3Z: 또는 ET2Z:로 시작하는 코드"
             value={input}
             onChange={(e) => {
               setInput(e.target.value)

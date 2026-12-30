@@ -1,7 +1,7 @@
 import { CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
 import { NCS_BY_ID } from '../data/ncsDomains.ts'
-import type { Question } from '../types/exam.ts'
-import { blankLabels, splitBlanks } from './blanks.ts'
+import type { ExamTrackId, Question } from '../types/exam.ts'
+import { blankLabels, isBlankType, splitBlanks } from './blanks.ts'
 import type { PracticeFilters, PracticeMode } from './practice.ts'
 import { TREND_TAG } from './tags.ts'
 
@@ -50,18 +50,23 @@ export function practicePrintTitle(filters: PracticeFilters): string {
   return parts.filter(Boolean).join(' · ')
 }
 
+/** 문항당 배점. 실기는 20문항 100점 기준의 5점이고, 다른 시험은 고른 문항으로 100점을 고르게 나눈다. */
+export const printPoints = (track: ExamTrackId, count: number): number =>
+  track === 'eip-practical' ? POINTS_PER_QUESTION : Math.round(1000 / count) / 10
+
 export type AnswerSpace = { kind: 'blanks'; labels: string[] } | { kind: 'lines'; lines: number }
 
 /** 답을 적을 칸의 모양. 출력 줄 수가 힌트가 되지 않도록 유형마다 크기를 똑같이 둔다. */
 export function answerSpace(q: Question): AnswerSpace {
-  if (q.type === 'code-blank') return { kind: 'blanks', labels: blankLabels(q.code?.content) }
+  if (isBlankType(q.type)) return { kind: 'blanks', labels: blankLabels(q.code?.content) }
   if (q.type === 'essay') return { kind: 'lines', lines: 4 }
   return { kind: 'lines', lines: q.matchMode === 'exact-multiline' ? 3 : 1 }
 }
 
 /** 해설지에 적을 대표 정답. 코드 빈칸은 칸의 기호를 붙인다. */
 export function printedAnswer(q: Question): string {
-  const labels = q.type === 'code-blank' ? blankLabels(q.code?.content) : []
+  if (q.type === 'multiple-choice') return `${q.answers[0]}. ${q.choices?.[Number(q.answers[0]) - 1] ?? ''}`
+  const labels = isBlankType(q.type) ? blankLabels(q.code?.content) : []
   if (labels.length === 0) return q.answers[0]!
   return splitBlanks(q.answers[0]!, labels.length)
     .map((cell, i) => `${labels[i]} ${cell.trim()}`)

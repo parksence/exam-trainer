@@ -1,11 +1,13 @@
 import type {
   CategoryId,
   CodeLanguage,
+  ExamTrackConfig,
   MatchMode,
   Question,
   QuestionType,
   Subcategory,
 } from '../types/exam.ts'
+import { isBlankType } from './blanks.ts'
 import { gradeAnswer } from './grading.ts'
 import { type CustomQuestionDraft, validateQuestion } from './storage.ts'
 
@@ -30,6 +32,9 @@ export interface QuestionForm {
   /** 코드 빈칸 문제에서 보여 줄 실행 결과 */
   expectedOutput: string
   answer: string
+  /** 4지선다의 보기와 보기별 해설. 다른 유형에서는 쓰지 않는다 */
+  choices: string[]
+  choiceNotes: string[]
   extraAnswers: string
   /** 약술형의 필수 키워드를 화면에 보여 줄 이름 */
   rubricLabels: string
@@ -53,6 +58,8 @@ export const EMPTY_FORM: QuestionForm = {
   codeContent: '',
   expectedOutput: '',
   answer: '',
+  choices: ['', '', '', ''],
+  choiceNotes: ['', '', '', ''],
   extraAnswers: '',
   rubricLabels: '',
   matchMode: 'normalized-text',
@@ -62,6 +69,37 @@ export const EMPTY_FORM: QuestionForm = {
   explanation: '',
   trace: [],
   tags: '',
+}
+
+/** 채점 방식이 하나로 정해진 유형 */
+const FIXED_MODES: Partial<Record<QuestionType, MatchMode>> = {
+  essay: 'keyword-all',
+  'code-blank': 'keyword-all',
+  'yaml-blank': 'keyword-all',
+  'multiple-choice': 'choice-index',
+  'cli-command': 'cli-equivalent',
+}
+export const fixedMode = (type: QuestionType): MatchMode | undefined => FIXED_MODES[type]
+
+/** 유형을 바꾸면 그 유형에서 쓸 수 있는 채점 방식으로 맞춘다. */
+export function withType(form: QuestionForm, type: QuestionType): Partial<QuestionForm> {
+  const before = fixedMode(form.type)
+  const mode = fixedMode(type)
+  return {
+    type,
+    // 번호와 명령 채점은 다른 유형에서 쓸 수 없으므로 기본값으로 되돌린다.
+    matchMode: mode ?? (before === 'choice-index' || before === 'cli-equivalent' ? 'normalized-text' : form.matchMode),
+    ...(mode === 'keyword-all' ? { ordered: isBlankType(type) } : {}),
+    ...(type === 'multiple-choice' && !/^[1-4]$/.test(form.answer) ? { answer: '1' } : {}),
+  }
+}
+
+/** 트랙의 첫 영역과 첫 유형으로 시작하는 빈 양식 */
+export function emptyForm(track: ExamTrackConfig): QuestionForm {
+  if (track.id === 'eip-practical') return EMPTY_FORM
+  const [category] = track.categories
+  const base = { ...EMPTY_FORM, category: category!.id, subcategory: category!.subcategories[0]! }
+  return { ...base, ...withType(base, track.questionTypes[0]!) }
 }
 
 const formatVars = (vars: Record<string, string> | undefined): string =>
@@ -102,6 +140,8 @@ export function toForm(q: Question): QuestionForm {
     codeContent: q.code?.content ?? '',
     expectedOutput: q.expectedOutput ?? '',
     answer: q.answers[0] ?? '',
+    choices: EMPTY_FORM.choices.map((_, i) => q.choices?.[i] ?? ''),
+    choiceNotes: EMPTY_FORM.choiceNotes.map((_, i) => q.choiceExplanations?.[i] ?? ''),
     extraAnswers: q.answers.slice(1).join(separatorOf(q.matchMode)),
     rubricLabels: (q.rubricKeywords ?? []).join(', '),
     matchMode: q.matchMode,
@@ -121,6 +161,7 @@ export function toForm(q: Question): QuestionForm {
 }
 
 export function toDraft(form: QuestionForm): CustomQuestionDraft {
+  const choice = form.type === 'multiple-choice'
   const extras = form.extraAnswers
     .replace(/\r\n?/g, '\n')
     .split(form.matchMode === 'exact-multiline' ? /\n\s*---\s*\n/ : '\n')
@@ -137,10 +178,13 @@ export function toDraft(form: QuestionForm): CustomQuestionDraft {
       ? { language: form.codeLanguage, content: form.codeContent.replace(/\s+$/, '') }
       : undefined,
     expectedOutput:
-      form.type === 'code-blank' && form.expectedOutput.trim() !== ''
+      isBlankType(form.type) && form.expectedOutput.trim() !== ''
         ? form.expectedOutput.replace(/\s+$/, '')
         : undefined,
-    answers: [form.answer, ...extras],
+    answers: choice ? [form.answer] : [form.answer, ...extras],
+    choices: choice ? form.choices.map((c) => c.trim()) : undefined,
+    choiceExplanations:
+      choice && form.choiceNotes.some((c) => c.trim() !== '') ? form.choiceNotes.map((c) => c.trim()) : undefined,
     rubricKeywords:
       form.type === 'essay' && splitCommas(form.rubricLabels).length > 0
         ? splitCommas(form.rubricLabels)
@@ -176,8 +220,10 @@ const FIELD_NAMES: Record<string, string> = {
 }
 
 function humanize(message: string): string {
-  if (message.startsWith('code-blank 문제의 code')) return '코드에 ( ㉠ ), ( ㉡ )처럼 빈칸을 표시하세요'
-  if (message.startsWith('code-blank 문제의 정답')) return '대표 정답과 추가 허용 정답은 빈칸 수만큼 쉼표로 구분해 쓰세요'
+  if (message.startsWith('choices')) return '서로 다른 보기 4개를 모두 입력하세요'
+  if (message.startsWith('choiceExplanations')) return '보기 해설은 4개를 모두 쓰거나 모두 비우세요'
+  if (/^(code|yaml)-blank 문제의 code/.test(message)) return '코드에 ( ㉠ ), ( ㉡ )처럼 빈칸을 표시하세요'
+  if (/^(code|yaml)-blank 문제의 정답/.test(message)) return '대표 정답과 추가 허용 정답은 빈칸 수만큼 쉼표로 구분해 쓰세요'
   const vars = /^traceSteps\[(\d+)\]\.vars/.exec(message)
   if (vars) return `트레이스 ${Number(vars[1]) + 1}단계: 변수 값은 i = 1; sum = 3 형식으로 쓰세요`
   const step = /^traceSteps\[(\d+)\]/.exec(message)

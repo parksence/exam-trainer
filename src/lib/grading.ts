@@ -1,5 +1,6 @@
 import type { Question } from '../types/exam.ts'
-import { normalizeCode, splitBlanks } from './blanks.ts'
+import { isBlankType, normalizeCode, splitBlanks } from './blanks.ts'
+import { compareCli } from './kubectl.ts'
 
 export type GradeHint =
   | 'empty'
@@ -10,6 +11,12 @@ export type GradeHint =
   | 'missing-keyword'
   | 'partial-lines'
   | 'near-miss'
+  | 'subcommand'
+  | 'argument'
+  | 'missing-flag'
+  | 'flag-value'
+  | 'extra-flag'
+  | 'syntax'
   | 'none'
 
 export interface GradeResult {
@@ -268,16 +275,34 @@ function gradeMultiline(userAnswer: string, answers: string[]): GradeResult {
   return wrong('none', '오답입니다.', score)
 }
 
+/** 고른 보기의 번호만 비교한다. 비슷한 정도는 뜻이 없으므로 유사도는 0이나 1이다. */
+function gradeChoice(userAnswer: string, question: Gradable): GradeResult {
+  const picked = userAnswer.trim()
+  const hit = question.answers.find((a) => a.trim() === picked)
+  return hit === undefined ? wrong('none', '정답이라고 표시된 보기를 확인하세요.', 0) : correct(hit)
+}
+
+function gradeCli(userAnswer: string, question: Gradable): GradeResult {
+  const { matched, isCorrect, similarity: score, hint, feedback } = compareCli(userAnswer, question.answers)
+  return isCorrect ? correct(matched!) : wrong(hint, feedback, score)
+}
+
 export function gradeAnswer(userAnswer: string, question: Gradable): GradeResult {
-  if (userAnswer.trim() === '') return wrong('empty', '답을 입력하세요.', 0)
+  if (userAnswer.trim() === '') {
+    return wrong('empty', question.matchMode === 'choice-index' ? '보기를 고르세요.' : '답을 입력하세요.', 0)
+  }
   if (question.type === 'essay') return gradeEssay(userAnswer, question)
-  if (question.type === 'code-blank') return gradeCodeBlanks(userAnswer, question)
+  if (isBlankType(question.type)) return gradeCodeBlanks(userAnswer, question)
 
   switch (question.matchMode) {
     case 'exact-multiline':
       return gradeMultiline(userAnswer, question.answers)
     case 'keyword-all':
       return gradeKeywords(userAnswer, question)
+    case 'choice-index':
+      return gradeChoice(userAnswer, question)
+    case 'cli-equivalent':
+      return gradeCli(userAnswer, question)
     case 'case-insensitive':
     case 'normalized-text': {
       const normalize =
