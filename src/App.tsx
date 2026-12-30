@@ -10,20 +10,26 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Button, cx } from './components/ui.tsx'
 import { useExamStore } from './hooks/useExamStore.ts'
 import { useFlashcards } from './hooks/useFlashcards.ts'
 import { useHashView, type ViewId } from './hooks/useHashView.ts'
 import { useMockSession } from './hooks/useMockSession.ts'
 import { useTheme } from './hooks/useTheme.ts'
+import { recoveryMessage } from './lib/format.ts'
 import { DEFAULT_FILTERS, type PracticeFilters } from './lib/practice.ts'
+import { clearPracticeSession, loadPracticeSession } from './lib/practiceSession.ts'
 import { estimateScore } from './lib/srs.ts'
 import { DashboardView } from './views/DashboardView.tsx'
-import { ManageView } from './views/ManageView.tsx'
-import { MockExamView } from './views/MockExamView.tsx'
 import { PracticeView } from './views/PracticeView.tsx'
-import { StudyAidView } from './views/StudyAidView.tsx'
+
+const loadManage = () => import('./views/ManageView.tsx')
+const loadMock = () => import('./views/MockExamView.tsx')
+const loadStudy = () => import('./views/StudyAidView.tsx')
+const ManageView = lazy(() => loadManage().then((m) => ({ default: m.ManageView })))
+const MockExamView = lazy(() => loadMock().then((m) => ({ default: m.MockExamView })))
+const StudyAidView = lazy(() => loadStudy().then((m) => ({ default: m.StudyAidView })))
 
 const TABS: ReadonlyArray<{ id: ViewId; label: string; icon: typeof Timer }> = [
   { id: 'dashboard', label: '대시보드', icon: LayoutDashboard },
@@ -47,7 +53,24 @@ export default function App() {
   const [recordId, setRecordId] = useState<string>()
   const [expiredNotice, setExpiredNotice] = useState(false)
   const [bannerClosed, setBannerClosed] = useState(false)
-  const [practice, setPractice] = useState<PracticeRequest>({ key: 0, filters: DEFAULT_FILTERS })
+  const [recoveryClosed, setRecoveryClosed] = useState(false)
+  const [practice, setPractice] = useState<PracticeRequest>(() => {
+    const { filters, questionId } = loadPracticeSession()
+    return { key: 0, filters, focusId: questionId }
+  })
+  // 편집 중인 내용을 지키려고 숨긴 채로 두되, 처음 열 때까지는 불러오지 않는다.
+  const [manageOpened, setManageOpened] = useState(view === 'manage')
+  if (view === 'manage' && !manageOpened) setManageOpened(true)
+
+  useEffect(() => {
+    // 브라우저가 공간을 정리할 때 학습 기록을 지우지 않도록 요청한다. 거절해도 그대로 쓸 수 있다.
+    navigator.storage?.persist?.().catch(() => {})
+    // 첫 화면을 그린 뒤 나머지 화면을 미리 받아, 이동할 때 기다리거나 연결이 끊겨 실패하지 않게 한다.
+    const timer = setTimeout(() => {
+      for (const load of [loadMock, loadStudy, loadManage]) load().catch(() => {})
+    }, 2000)
+    return () => clearTimeout(timer)
+  }, [])
 
   const mock = useMockSession((session, expired) => {
     store.submitExam(session)
@@ -144,6 +167,20 @@ export default function App() {
           </div>
         </div>
       )}
+      {store.recovery && !recoveryClosed && view !== 'manage' && (
+        <div role="alert" className="border-b bg-warn-soft">
+          <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-1.5 text-sm md:px-4">
+            <TriangleAlert size={18} aria-hidden className="shrink-0 text-warn" />
+            <p className="flex-1">{recoveryMessage(store.recovery)}</p>
+            <Button className="shrink-0" onClick={() => go('manage')}>
+              확인하기
+            </Button>
+            <Button variant="ghost" aria-label="복구 안내 닫기" className="px-2" onClick={() => setRecoveryClosed(true)}>
+              <X size={18} aria-hidden />
+            </Button>
+          </div>
+        </div>
+      )}
       {expiredNotice && (
         <div role="status" className="border-b bg-warn-soft">
           <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-1.5 text-sm md:px-4">
@@ -177,30 +214,41 @@ export default function App() {
           />
         </div>
         {view === 'mock' && (
-          <MockExamView
-            store={store}
-            mock={mock}
-            recordId={recordId}
-            onSelectRecord={(id) => {
-              setRecordId(id)
-              window.scrollTo(0, 0)
-            }}
-            onReviewWrong={() => startPractice({ ...DEFAULT_FILTERS, mode: 'wrong' })}
-          />
+          <Suspense fallback={<ViewSkeleton />}>
+            <MockExamView
+              store={store}
+              mock={mock}
+              recordId={recordId}
+              onSelectRecord={(id) => {
+                setRecordId(id)
+                window.scrollTo(0, 0)
+              }}
+              onReviewWrong={() => startPractice({ ...DEFAULT_FILTERS, mode: 'wrong' })}
+            />
+          </Suspense>
         )}
-        {view === 'study' && <StudyAidView cards={cards} />}
+        {view === 'study' && (
+          <Suspense fallback={<ViewSkeleton />}>
+            <StudyAidView cards={cards} />
+          </Suspense>
+        )}
         <div hidden={view !== 'manage'}>
-          <ManageView
-            store={store}
-            onSolve={(id) => startPractice({ ...DEFAULT_FILTERS, mode: 'custom' }, id)}
-            onReset={(keepCustomQuestions) => {
-              store.reset(keepCustomQuestions)
-              cards.reset()
-              mock.discard()
-              setRecordId(undefined)
-              setPractice((p) => ({ key: p.key + 1, filters: DEFAULT_FILTERS }))
-            }}
-          />
+          {manageOpened && (
+            <Suspense fallback={<ViewSkeleton />}>
+              <ManageView
+                store={store}
+                onSolve={(id) => startPractice({ ...DEFAULT_FILTERS, mode: 'custom' }, id)}
+                onReset={(keepCustomQuestions) => {
+                  store.reset(keepCustomQuestions)
+                  cards.reset()
+                  mock.discard()
+                  setRecordId(undefined)
+                  clearPracticeSession()
+                  setPractice((p) => ({ key: p.key + 1, filters: DEFAULT_FILTERS }))
+                }}
+              />
+            </Suspense>
+          )}
         </div>
       </main>
 
@@ -236,6 +284,15 @@ export default function App() {
           </button>
         ))}
       </nav>
+    </div>
+  )
+}
+
+function ViewSkeleton() {
+  return (
+    <div role="status" aria-label="화면을 불러오는 중" className="space-y-3">
+      <div className="h-12 animate-pulse rounded-2xl bg-sunken" />
+      <div className="h-48 animate-pulse rounded-2xl bg-sunken" />
     </div>
   )
 }

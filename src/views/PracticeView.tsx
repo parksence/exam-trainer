@@ -1,4 +1,4 @@
-import { Bookmark, Check, ChevronLeft, ChevronRight, Lightbulb, RefreshCw, X } from 'lucide-react'
+import { Bookmark, Check, ChevronLeft, ChevronRight, Lightbulb, RefreshCw, Undo2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AnswerCompare, AnswerInput, Explanation, QuestionBadges, QuestionSplit } from '../components/question.tsx'
 import {
@@ -17,6 +17,7 @@ import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/question
 import type { ExamStore } from '../hooks/useExamStore.ts'
 import { gradeAnswer, type GradeResult } from '../lib/grading.ts'
 import { buildPracticeList, type PracticeFilters, type PracticeMode } from '../lib/practice.ts'
+import { loadPracticeSession, saveDraft, savePosition } from '../lib/practiceSession.ts'
 import type { Question, QuestionProgress } from '../types/exam.ts'
 
 const MODES: ReadonlyArray<SegmentOption<PracticeMode>> = [
@@ -83,6 +84,10 @@ export function PracticeView({
     if (active && !wasActive.current && !question) rebuild(filters)
     wasActive.current = active
   })
+
+  // 새로고침하거나 창을 닫아도 보던 목록과 문제로 돌아오게 한다.
+  const currentId = question?.id
+  useEffect(() => savePosition(filters, currentId), [filters, currentId])
 
   const mark = (q: Question) => {
     const o = outcomes[q.id]
@@ -197,7 +202,11 @@ export function PracticeView({
             key={`${question.id}:${retry}`}
             question={question}
             store={store}
-            onOutcome={(o) => setOutcomes((prev) => ({ ...prev, [question.id]: o }))}
+            onOutcome={(o) =>
+              setOutcomes(({ [question.id]: _old, ...others }) =>
+                o === null ? others : { ...others, [question.id]: o },
+              )
+            }
             onRetry={() => setRetry(retry + 1)}
             onNext={() => move(index + 1)}
           />
@@ -234,30 +243,54 @@ function PracticeCard({
 }: {
   question: Question
   store: ExamStore
-  onOutcome: (outcome: Outcome) => void
+  /** null이면 기록을 취소한 것이다. */
+  onOutcome: (outcome: Outcome | null) => void
   onRetry: () => void
   onNext: () => void
 }) {
   const progress = store.state.progress[question.id]
-  const [answer, setAnswer] = useState('')
+  const [answer, setAnswer] = useState(() => loadPracticeSession().drafts[question.id] ?? '')
   const [hintCount, setHintCount] = useState(0)
   const [result, setResult] = useState<GradeResult | null>(null)
   const [emptyWarning, setEmptyWarning] = useState(false)
   const [accepted, setAccepted] = useState(false)
+  /** '모르겠어요'로 기록해 아직 취소할 수 있는 상태 */
+  const [undoable, setUndoable] = useState(false)
+  const [undone, setUndone] = useState(false)
   const [before, setBefore] = useState<QuestionProgress>()
   const [activeLine, setActiveLine] = useState<number>()
   const resultRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
 
   useEffect(() => {
     if (result) resultRef.current?.focus()
-  }, [result])
+    else if (undone) inputRef.current?.focus()
+  }, [result, undone])
 
   const finish = (graded: GradeResult) => {
     const outcome = graded.isCorrect ? 'correct' : 'wrong'
     setBefore(progress)
     setResult(graded)
     store.record(question.id, outcome)
+    saveDraft(question.id, '')
     onOutcome(outcome)
+  }
+  const giveUp = () => {
+    finish({
+      ...gradeAnswer(answer, question),
+      isCorrect: false,
+      feedback: '모르는 문제로 표시했습니다. 해설을 확인하세요.',
+    })
+    setUndoable(true)
+    setUndone(false)
+  }
+  const undo = () => {
+    store.restoreProgress(question.id, before)
+    saveDraft(question.id, answer)
+    setResult(null)
+    setUndoable(false)
+    setUndone(true)
+    onOutcome(null)
   }
   const submit = () => {
     const graded = gradeAnswer(answer, question)
@@ -267,6 +300,7 @@ function PracticeCard({
   const accept = () => {
     store.acceptLastAttempt(question.id, before)
     setAccepted(true)
+    setUndoable(false)
     onOutcome('self-correct')
   }
 
@@ -301,10 +335,12 @@ function PracticeCard({
         {result === null ? (
           <>
             <AnswerInput
+              inputRef={inputRef}
               question={question}
               value={answer}
               onChange={(v) => {
                 setAnswer(v)
+                saveDraft(question.id, v)
                 setEmptyWarning(false)
               }}
               onSubmit={submit}
@@ -324,13 +360,13 @@ function PracticeCard({
                   힌트 {hintCount + 1} 보기
                 </Button>
               )}
-              <Button
-                variant="ghost"
-                onClick={() => finish({ ...gradeAnswer(answer, question), isCorrect: false, feedback: '모르는 문제로 표시했습니다. 해설을 확인하세요.' })}
-              >
+              <Button variant="ghost" onClick={giveUp}>
                 모르겠어요
               </Button>
             </div>
+            <p role="status" className={cx('text-sm text-sub', !undone && 'sr-only')}>
+              {undone && '기록을 취소했습니다. 이어서 답을 입력하세요.'}
+            </p>
             {hintCount > 0 && (
               <ol className="space-y-1.5" aria-live="polite">
                 {question.hints.slice(0, hintCount).map((hint, i) => (
@@ -371,6 +407,12 @@ function PracticeCard({
               ) : (
                 !passed && <span className="text-ink">{result.feedback}</span>
               )}
+              {undoable && (
+                <Button className="ml-auto" onClick={undo}>
+                  <Undo2 size={16} aria-hidden />
+                  실행 취소
+                </Button>
+              )}
             </div>
             <AnswerCompare question={question} userAnswer={answer} correct={passed ?? false} />
             <div className="flex flex-wrap gap-2">
@@ -385,6 +427,7 @@ function PracticeCard({
             </div>
             <Explanation question={question} onActiveLineChange={setActiveLine} />
             <NoteField
+              key={progress?.note ?? ''}
               note={progress?.note ?? ''}
               onSave={(note) => store.setNote(question.id, note)}
             />
@@ -408,12 +451,14 @@ function NoteField({ note, onSave }: { note: string; onSave: (note: string) => v
     >
       <label className="min-w-0 flex-1 text-sm font-semibold">
         내 메모
-        <input
+        {/* 백업을 병합하면 메모가 여러 줄이 될 수 있다. */}
+        <textarea
+          rows={Math.min(6, value.split('\n').length)}
           value={value}
-          maxLength={300}
+          maxLength={1000}
           onChange={(e) => setValue(e.target.value)}
-          placeholder="헷갈린 점을 한 줄로 남기기"
-          className={cx(FIELD_CLASS, CONTROL_SIZE, 'mt-1 font-normal')}
+          placeholder="헷갈린 점을 짧게 남기기"
+          className={cx(FIELD_CLASS, CONTROL_SIZE, 'mt-1 block resize-y py-2.5 font-normal md:py-1.5')}
         />
       </label>
       <Button type="submit" disabled={!dirty}>

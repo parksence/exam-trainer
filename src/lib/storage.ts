@@ -9,6 +9,9 @@ import type {
 
 export const STORAGE_KEY = 'exam-trainer:state'
 export const BACKUP_KEY = 'exam-trainer:corrupt-backup'
+/** 격리 건수와 오류 요약. 원본은 BACKUP_KEY에 따로 둔다. */
+export const REPORT_KEY = 'exam-trainer:corrupt-report'
+export const LAST_BACKUP_KEY = 'exam-trainer:last-backup-at'
 export const EXPORT_APP_ID = 'exam-trainer'
 export const SCHEMA_VERSION = 1
 
@@ -138,6 +141,9 @@ function validateProgress(key: string, value: unknown): string[] {
   if (!isOneOf(p.lastResult, RESULTS)) errors.push('lastResult 값이 올바르지 않습니다')
   if (typeof p.bookmarked !== 'boolean') errors.push('bookmarked는 boolean이어야 합니다')
   if (p.note !== undefined && typeof p.note !== 'string') errors.push('note는 문자열이어야 합니다')
+  if (p.metaUpdatedAt !== undefined && !isDate(p.metaUpdatedAt)) {
+    errors.push('metaUpdatedAt은 ISO 날짜여야 합니다')
+  }
   return errors
 }
 
@@ -174,6 +180,67 @@ function validateMockExam(value: unknown): string[] {
   return errors
 }
 
+interface Inspection {
+  /** 검증을 통과한 항목만 모은 상태 */
+  state: AppState
+  errors: string[]
+  /** 형식이 잘못되어 제외한 항목 수. 목록 전체가 깨졌으면 1건으로 센다 */
+  rejected: number
+}
+
+/** 항목을 하나씩 검증해 유효한 것만 모으고, 나머지는 이유와 함께 센다. */
+function inspect(data: Obj): Inspection {
+  const state = emptyState()
+  const errors: string[] = []
+  let rejected = 0
+  const accept = (where: string, found: string[]): boolean => {
+    if (found.length === 0) return true
+    rejected += 1
+    errors.push(...found.map((e) => `${where}: ${e}`))
+    return false
+  }
+  const rejectList = (message: string) => {
+    rejected += 1
+    errors.push(message)
+  }
+
+  if (isObj(data.progress)) {
+    for (const [key, value] of Object.entries(data.progress)) {
+      if (accept(`progress.${key}`, validateProgress(key, value))) {
+        state.progress[key] = value as QuestionProgress
+      }
+    }
+  } else {
+    rejectList('progress가 객체가 아닙니다')
+  }
+
+  if (Array.isArray(data.customQuestions)) {
+    const ids = new Set<unknown>()
+    data.customQuestions.forEach((q: unknown, i) => {
+      const found = validateQuestion(q)
+      if (isObj(q)) {
+        if (q.source !== 'custom') found.push('source가 custom이 아닙니다')
+        if (ids.has(q.id)) found.push('id가 중복됩니다')
+      }
+      if (accept(`customQuestions[${i}]`, found)) {
+        ids.add((q as Question).id)
+        state.customQuestions.push(q as Question)
+      }
+    })
+  } else {
+    rejectList('customQuestions가 배열이 아닙니다')
+  }
+
+  if (Array.isArray(data.mockExams)) {
+    data.mockExams.forEach((m: unknown, i) => {
+      if (accept(`mockExams[${i}]`, validateMockExam(m))) state.mockExams.push(m as MockExamRecord)
+    })
+  } else {
+    rejectList('mockExams가 배열이 아닙니다')
+  }
+  return { state, errors, rejected }
+}
+
 /** 내보낸 JSON 문자열을 검증한다. 하나라도 잘못되면 아무것도 가져오지 않는다. */
 export function parseExport(json: string): ParseResult {
   let data: unknown
@@ -189,42 +256,8 @@ export function parseExport(json: string): ParseResult {
   if (data.version !== SCHEMA_VERSION) {
     return { ok: false, errors: [`지원하지 않는 버전입니다: ${String(data.version)}`] }
   }
-
-  const { progress, customQuestions, mockExams } = data
-  const errors: string[] = []
-  if (!isObj(progress)) errors.push('progress가 객체가 아닙니다')
-  if (!Array.isArray(customQuestions)) errors.push('customQuestions가 배열이 아닙니다')
-  if (!Array.isArray(mockExams)) errors.push('mockExams가 배열이 아닙니다')
-  if (!isObj(progress) || !Array.isArray(customQuestions) || !Array.isArray(mockExams)) {
-    return { ok: false, errors }
-  }
-
-  for (const [key, value] of Object.entries(progress)) {
-    errors.push(...validateProgress(key, value).map((e) => `progress.${key}: ${e}`))
-  }
-  const ids = new Set<unknown>()
-  customQuestions.forEach((q: unknown, i) => {
-    const found = validateQuestion(q)
-    if (isObj(q)) {
-      if (q.source !== 'custom') found.push('source가 custom이 아닙니다')
-      if (ids.has(q.id)) found.push('id가 중복됩니다')
-      ids.add(q.id)
-    }
-    errors.push(...found.map((e) => `customQuestions[${i}]: ${e}`))
-  })
-  mockExams.forEach((m: unknown, i) => {
-    errors.push(...validateMockExam(m).map((e) => `mockExams[${i}]: ${e}`))
-  })
-  if (errors.length > 0) return { ok: false, errors }
-
-  return {
-    ok: true,
-    state: {
-      progress: progress as ProgressMap,
-      customQuestions: customQuestions as Question[],
-      mockExams: mockExams as MockExamRecord[],
-    },
-  }
+  const { state, errors } = inspect(data)
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, state }
 }
 
 export function serializeState(state: AppState, now: Date = new Date()): string {
@@ -239,18 +272,141 @@ export function serializeState(state: AppState, now: Date = new Date()): string 
   return JSON.stringify(file, null, 2)
 }
 
-/** 저장된 상태를 읽는다. 손상된 데이터는 백업 키로 옮겨 두고 빈 상태를 반환한다. */
-export function loadState(storage: StorageLike = localStorage): AppState {
+export interface RecoveryReport {
+  /** 되살린 항목 수 (진도, 나만의 문제, 모의고사 기록의 합) */
+  recovered: number
+  quarantined: number
+  /** 데이터 전체를 읽지 못해 빈 상태로 시작했는지 여부 */
+  unreadable: boolean
+  errors: string[]
+  /** 손상된 데이터의 원본 문자열 */
+  original: string
+  /** 원본을 브라우저에 보관했는지 여부. false이면 창을 닫을 때 사라진다 */
+  kept: boolean
+}
+
+type ReportSummary = Pick<RecoveryReport, 'recovered' | 'quarantined' | 'unreadable' | 'errors'>
+
+const MAX_REPORT_ERRORS = 20
+
+function salvage(raw: string): { state: AppState; summary: ReportSummary | null } {
+  const parsed = parseExport(raw)
+  if (parsed.ok) return { state: parsed.state, summary: null }
+
+  let data: unknown
   try {
-    const raw = storage.getItem(STORAGE_KEY)
-    if (raw === null) return emptyState()
-    const parsed = parseExport(raw)
-    if (parsed.ok) return parsed.state
-    storage.setItem(BACKUP_KEY, raw)
+    data = JSON.parse(raw)
+  } catch {
+    data = undefined
+  }
+  // 앱 표시나 버전이 다르면 항목의 뜻도 다를 수 있으므로 일부만 골라 쓰지 않는다.
+  if (!isObj(data) || data.app !== EXPORT_APP_ID || data.version !== SCHEMA_VERSION) {
+    return {
+      state: emptyState(),
+      summary: { recovered: 0, quarantined: 1, unreadable: true, errors: parsed.errors },
+    }
+  }
+  const { state, errors, rejected } = inspect(data)
+  return {
+    state,
+    summary: {
+      recovered:
+        Object.keys(state.progress).length + state.customQuestions.length + state.mockExams.length,
+      quarantined: rejected,
+      unreadable: false,
+      errors: errors.slice(0, MAX_REPORT_ERRORS),
+    },
+  }
+}
+
+/** 이전에 보관한 손상 기록. 사용자가 지울 때까지 계속 안내한다. */
+function readKeptReport(storage: StorageLike): RecoveryReport | null {
+  const original = storage.getItem(BACKUP_KEY)
+  if (original === null) return null
+  let summary: ReportSummary = { recovered: 0, quarantined: 1, unreadable: true, errors: [] }
+  try {
+    const saved: unknown = JSON.parse(storage.getItem(REPORT_KEY) ?? 'null')
+    if (
+      isObj(saved) &&
+      isCount(saved.recovered) &&
+      isCount(saved.quarantined) &&
+      typeof saved.unreadable === 'boolean' &&
+      Array.isArray(saved.errors) &&
+      saved.errors.every((e) => typeof e === 'string')
+    ) {
+      summary = {
+        recovered: saved.recovered,
+        quarantined: saved.quarantined,
+        unreadable: saved.unreadable,
+        errors: saved.errors,
+      }
+    }
+  } catch {
+    // 요약이 깨졌어도 원본은 내려받을 수 있어야 한다.
+  }
+  return { ...summary, original, kept: true }
+}
+
+/**
+ * 저장된 상태를 읽는다. 일부가 손상되었으면 유효한 항목만 되살리고,
+ * 손상 전 원본은 BACKUP_KEY에 그대로 보관한다.
+ */
+export function loadStateWithReport(storage?: StorageLike): {
+  state: AppState
+  report: RecoveryReport | null
+} {
+  try {
+    // 저장소가 차단된 브라우저에서는 localStorage에 접근하는 것만으로 예외가 난다.
+    const store = storage ?? localStorage
+    const raw = store.getItem(STORAGE_KEY)
+    if (raw === null) return { state: emptyState(), report: readKeptReport(store) }
+    const { state, summary } = salvage(raw)
+    if (summary === null) return { state, report: readKeptReport(store) }
+
+    let kept = false
+    try {
+      store.setItem(BACKUP_KEY, raw)
+      kept = true
+      store.setItem(REPORT_KEY, JSON.stringify(summary))
+    } catch {
+      // 공간이 부족해도 되살린 상태로 계속하고, 원본은 이번 실행 동안 내려받을 수 있게 한다.
+    }
+    return { state, report: { ...summary, original: raw, kept } }
   } catch {
     // 저장소 접근이 막힌 환경에서는 메모리 상태로만 동작한다.
+    return { state: emptyState(), report: null }
   }
-  return emptyState()
+}
+
+export const loadState = (storage?: StorageLike): AppState => loadStateWithReport(storage).state
+
+export function clearRecovery(storage?: StorageLike): void {
+  try {
+    const store = storage ?? localStorage
+    store.removeItem(BACKUP_KEY)
+    store.removeItem(REPORT_KEY)
+  } catch {
+    // 지우지 못하면 다음 실행에서 다시 안내한다.
+  }
+}
+
+export function readLastBackupAt(storage?: StorageLike): string | null {
+  try {
+    const value = (storage ?? localStorage).getItem(LAST_BACKUP_KEY)
+    return isDate(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+export function writeLastBackupAt(now: Date = new Date(), storage?: StorageLike): string {
+  const value = now.toISOString()
+  try {
+    ;(storage ?? localStorage).setItem(LAST_BACKUP_KEY, value)
+  } catch {
+    // 표시용 값이므로 저장하지 못해도 백업에는 영향이 없다.
+  }
+  return value
 }
 
 /** 저장에 성공하면 true. 용량 초과나 접근 차단이면 false. */
@@ -263,17 +419,46 @@ export function saveState(state: AppState, storage: StorageLike = localStorage):
   }
 }
 
+const NOTE_SEPARATOR = '\n---\n'
+
+/** 서로 다른 메모를 모두 남긴다. 같은 백업을 여러 번 합쳐도 내용이 늘어나지 않는다. */
+function mergeNotes(a: string | undefined, b: string | undefined): string | undefined {
+  if (!a || !b) return a || b
+  const parts = a.split(NOTE_SEPARATOR)
+  const added = b.split(NOTE_SEPARATOR).filter((part) => !parts.includes(part))
+  return [...parts, ...added].join(NOTE_SEPARATOR)
+}
+
+/** 풀이 통계는 최근에 푼 쪽을 쓰고, 북마크와 메모는 풀이 시각과 관계없이 따로 합친다. */
+function mergeProgress(existing: QuestionProgress, next: QuestionProgress): QuestionProgress {
+  const { note: _note, metaUpdatedAt: _meta, ...stats } =
+    Date.parse(next.lastAttemptAt) > Date.parse(existing.lastAttemptAt) ? next : existing
+  const a = existing.metaUpdatedAt
+  const b = next.metaUpdatedAt
+  // 한쪽이라도 변경 시각이 없으면 어느 쪽이 최신인지 알 수 없으므로 북마크를 남긴다.
+  const bookmarked =
+    a && b && Date.parse(a) !== Date.parse(b)
+      ? (Date.parse(a) > Date.parse(b) ? existing : next).bookmarked
+      : existing.bookmarked || next.bookmarked
+  const note = mergeNotes(existing.note, next.note)
+  const metaUpdatedAt = a && b ? (Date.parse(a) >= Date.parse(b) ? a : b) : (a ?? b)
+  return {
+    ...stats,
+    bookmarked,
+    ...(note ? { note } : {}),
+    ...(metaUpdatedAt ? { metaUpdatedAt } : {}),
+  }
+}
+
 /**
  * 가져온 상태를 현재 상태에 합친다.
- * 진도는 더 최근에 푼 쪽을, 커스텀 문제와 모의고사는 id가 같으면 가져온 쪽을 쓴다.
+ * 커스텀 문제와 모의고사는 id가 같으면 가져온 쪽을 쓴다.
  */
 export function mergeStates(current: AppState, incoming: AppState): AppState {
   const progress: ProgressMap = { ...current.progress }
   for (const [id, next] of Object.entries(incoming.progress)) {
-    const existing: QuestionProgress | undefined = progress[id]
-    if (!existing || Date.parse(next.lastAttemptAt) > Date.parse(existing.lastAttemptAt)) {
-      progress[id] = next
-    }
+    const existing = progress[id]
+    progress[id] = existing ? mergeProgress(existing, next) : next
   }
   const mergeById = <T extends { id: string }>(a: T[], b: T[]): T[] => [
     ...new Map([...a, ...b].map((item) => [item.id, item])).values(),
@@ -285,6 +470,71 @@ export function mergeStates(current: AppState, incoming: AppState): AppState {
       (a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt),
     ),
   }
+}
+
+export interface MergeSummary {
+  progressAdded: number
+  /** 가져온 쪽이 더 최근이라 풀이 기록이 바뀌는 문제 수 */
+  progressUpdated: number
+  bookmarksAdded: number
+  bookmarksRemoved: number
+  /** 지금 있는 메모 중 내용이 그대로 남는 수 */
+  notesKept: number
+  notesAdded: number
+  /** 양쪽 내용이 달라 이어 붙이는 메모 수 */
+  notesCombined: number
+  questionsAdded: number
+  questionsUpdated: number
+  examsAdded: number
+  examsUpdated: number
+}
+
+/** 병합하면 무엇이 바뀌는지 센다. 실제 병합 결과와 비교하므로 미리보기와 결과가 어긋나지 않는다. */
+export function summarizeMerge(current: AppState, incoming: AppState): MergeSummary {
+  const merged = mergeStates(current, incoming)
+  const summary: MergeSummary = {
+    progressAdded: 0,
+    progressUpdated: 0,
+    bookmarksAdded: 0,
+    bookmarksRemoved: 0,
+    notesKept: 0,
+    notesAdded: 0,
+    notesCombined: 0,
+    questionsAdded: 0,
+    questionsUpdated: 0,
+    examsAdded: 0,
+    examsUpdated: 0,
+  }
+  for (const [id, after] of Object.entries(merged.progress)) {
+    const before = current.progress[id]
+    // 북마크나 메모만 있고 풀지 않은 문제는 풀이 기록으로 세지 않는다.
+    if (after.attempts > 0) {
+      if (!before || before.attempts === 0) summary.progressAdded += 1
+      else if (after.lastAttemptAt !== before.lastAttemptAt) summary.progressUpdated += 1
+    }
+    if (after.bookmarked && !before?.bookmarked) summary.bookmarksAdded += 1
+    if (!after.bookmarked && before?.bookmarked) summary.bookmarksRemoved += 1
+    if (after.note) {
+      if (!before?.note) summary.notesAdded += 1
+      else if (after.note === before.note) summary.notesKept += 1
+      else summary.notesCombined += 1
+    }
+  }
+  const compare = <T extends { id: string }>(before: T[], after: T[]) => {
+    const known = new Map(before.map((item) => [item.id, item]))
+    const added = after.filter((item) => !known.has(item.id)).length
+    const updated = after.filter((item) => {
+      const old = known.get(item.id)
+      return old !== undefined && JSON.stringify(old) !== JSON.stringify(item)
+    }).length
+    return [added, updated] as const
+  }
+  ;[summary.questionsAdded, summary.questionsUpdated] = compare(
+    current.customQuestions,
+    merged.customQuestions,
+  )
+  ;[summary.examsAdded, summary.examsUpdated] = compare(current.mockExams, merged.mockExams)
+  return summary
 }
 
 export type CustomQuestionDraft = Omit<Question, 'id' | 'source' | 'createdAt'>

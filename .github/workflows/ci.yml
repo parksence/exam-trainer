@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # pnpm 버전은 package.json의 packageManager 값을 따른다.
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # 코드 문제를 실제로 컴파일하고 실행하므로 도구 버전을 기록해 둔다.
+      - name: Show toolchain
+        run: |
+          node --version
+          java -version
+          python3 --version
+          clang --version || gcc --version
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm verify:questions
+      - run: pnpm build

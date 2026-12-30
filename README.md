@@ -30,7 +30,9 @@ pnpm dev
 | `pnpm verify:questions` | 문제 정답과 데이터 형식 검증 |
 | `pnpm build` | 타입 검사 후 `dist`에 빌드 |
 
-`pnpm verify:questions`는 코드 문제 24개를 실제로 컴파일하고 실행해 정답과 비교합니다. `clang`, JDK(`javac`, `java`), `python3`가 설치되어 있어야 합니다.
+`pnpm verify:questions`는 코드 문제 24개를 실제로 컴파일하고 실행해 정답과 비교합니다. C 컴파일러(`clang` 또는 `gcc`), JDK(`javac`, `java`), `python3`가 설치되어 있어야 합니다.
+
+`main`에 푸시하거나 풀 리퀘스트를 열면 GitHub Actions가 위 세 명령을 모두 실행합니다.
 
 ## 배포
 

@@ -52,6 +52,38 @@ export function recordAttempt(
   }
 }
 
+/** 풀기 전에 북마크나 메모만 남긴 문제의 진도. 병합할 때 실제 풀이 기록에 밀리도록 가장 오래된 시각을 쓴다. */
+export const untouchedProgress = (questionId: string): QuestionProgress => ({
+  questionId,
+  attempts: 0,
+  correctCount: 0,
+  streak: 0,
+  box: 0,
+  nextReviewAt: new Date(0).toISOString(),
+  lastAttemptAt: new Date(0).toISOString(),
+  lastResult: 'wrong',
+  bookmarked: false,
+})
+
+/**
+ * 방금 기록한 시도를 취소하고 시도 전 진도를 돌려준다. 기록이 없던 문제면 undefined.
+ * 시도 뒤에 바꾼 북마크와 메모는 남긴다. 그사이 다른 시도가 더 기록되었으면 아무것도 되돌리지 않는다.
+ */
+export function undoAttempt(
+  current: QuestionProgress,
+  before: QuestionProgress | undefined,
+): QuestionProgress | undefined {
+  if (current.attempts !== (before?.attempts ?? 0) + 1) return current
+  if (current.metaUpdatedAt === before?.metaUpdatedAt) return before
+  const { note: _old, ...base } = before ?? untouchedProgress(current.questionId)
+  return {
+    ...base,
+    bookmarked: current.bookmarked,
+    metaUpdatedAt: current.metaUpdatedAt,
+    ...(current.note === undefined ? {} : { note: current.note }),
+  }
+}
+
 export function isDue(progress: QuestionProgress, now: Date = new Date()): boolean {
   return Date.parse(progress.nextReviewAt) <= now.getTime()
 }

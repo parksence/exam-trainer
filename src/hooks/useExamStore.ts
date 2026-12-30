@@ -1,36 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { QUESTIONS } from '../data/questions/index.ts'
 import { gradeSession, type MockSession, reviseLastAttempt, toggleSelfOverride } from '../lib/mock.ts'
-import { recordAttempt } from '../lib/srs.ts'
+import { recordAttempt, undoAttempt, untouchedProgress } from '../lib/srs.ts'
 import {
   addCustomQuestion,
   type AppState,
+  BACKUP_KEY,
+  clearRecovery,
   type CustomQuestionDraft,
   deleteCustomQuestion,
   emptyState,
-  loadState,
+  loadStateWithReport,
   saveState,
   STORAGE_KEY,
   updateCustomQuestion,
 } from '../lib/storage.ts'
 import type { AttemptResult, Question, QuestionProgress } from '../types/exam.ts'
 
-/** 풀기 전에 북마크만 한 문제의 진도. 병합할 때 실제 풀이 기록에 밀리도록 가장 오래된 시각을 쓴다. */
-const untouched = (questionId: string): QuestionProgress => ({
-  questionId,
-  attempts: 0,
-  correctCount: 0,
-  streak: 0,
-  box: 0,
-  nextReviewAt: new Date(0).toISOString(),
-  lastAttemptAt: new Date(0).toISOString(),
-  lastResult: 'wrong',
-  bookmarked: false,
-})
-
 /** 학습 상태의 단일 출처. 모든 변경은 commit을 거쳐 즉시 저장된다. */
 export function useExamStore() {
-  const [state, setState] = useState<AppState>(() => loadState())
+  const [initial] = useState(() => loadStateWithReport())
+  const [state, setState] = useState<AppState>(initial.state)
+  const [recovery, setRecovery] = useState(initial.report)
   const [saveFailed, setSaveFailed] = useState(false)
   const latest = useRef(state)
 
@@ -43,9 +34,11 @@ export function useExamStore() {
   // 다른 탭에서 저장한 내용을 받아 온다. 서로 덮어쓰지 않도록 여기에서는 저장하지 않는다.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== null && event.key !== STORAGE_KEY) return
-      latest.current = loadState()
-      setState(latest.current)
+      if (event.key !== null && event.key !== STORAGE_KEY && event.key !== BACKUP_KEY) return
+      const loaded = loadStateWithReport()
+      latest.current = loaded.state
+      setState(loaded.state)
+      setRecovery(loaded.report)
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
@@ -56,7 +49,7 @@ export function useExamStore() {
       const { progress } = latest.current
       commit({
         ...latest.current,
-        progress: { ...progress, [id]: change(progress[id] ?? untouched(id)) },
+        progress: { ...progress, [id]: change(progress[id] ?? untouchedProgress(id)) },
       })
     }
 
@@ -70,13 +63,33 @@ export function useExamStore() {
           ...recordAttempt(before, id, 'self-correct'),
           bookmarked: p.bookmarked,
           ...(p.note === undefined ? {} : { note: p.note }),
+          ...(p.metaUpdatedAt === undefined ? {} : { metaUpdatedAt: p.metaUpdatedAt }),
         })),
 
+      /** 방금 기록한 시도를 없던 일로 하고 시도 전 진도로 되돌린다. */
+      restoreProgress: (id: string, before: QuestionProgress | undefined) => {
+        const { [id]: p, ...others } = latest.current.progress
+        if (!p) return
+        const restored = undoAttempt(p, before)
+        commit({
+          ...latest.current,
+          progress: restored ? { ...latest.current.progress, [id]: restored } : others,
+        })
+      },
+
       toggleBookmark: (id: string) =>
-        patchProgress(id, (p) => ({ ...p, bookmarked: !p.bookmarked })),
+        patchProgress(id, (p) => ({
+          ...p,
+          bookmarked: !p.bookmarked,
+          metaUpdatedAt: new Date().toISOString(),
+        })),
 
       setNote: (id: string, note: string) =>
-        patchProgress(id, ({ note: _old, ...p }) => (note.trim() ? { ...p, note: note.trim() } : p)),
+        patchProgress(id, ({ note: _old, ...p }) => ({
+          ...p,
+          metaUpdatedAt: new Date().toISOString(),
+          ...(note.trim() ? { note: note.trim() } : {}),
+        })),
 
       submitExam: (session: MockSession) => {
         const current = latest.current
@@ -117,6 +130,12 @@ export function useExamStore() {
       deleteQuestion: (id: string) => commit(deleteCustomQuestion(latest.current, id)),
 
       replaceAll: (next: AppState) => commit(next),
+      /** 손상된 원본을 지운다. 저장소에 손상된 데이터가 남지 않도록 되살린 상태를 먼저 저장한다. */
+      dismissRecovery: () => {
+        commit(latest.current)
+        clearRecovery()
+        setRecovery(null)
+      },
       reset: (keepCustomQuestions: boolean) =>
         commit({
           ...emptyState(),
@@ -128,7 +147,7 @@ export function useExamStore() {
   const questions = useMemo(() => [...QUESTIONS, ...state.customQuestions], [state.customQuestions])
   const byId = useMemo(() => new Map(questions.map((q) => [q.id, q])), [questions])
 
-  return { state, questions, byId, saveFailed, ...actions }
+  return { state, questions, byId, saveFailed, recovery, ...actions }
 }
 
 export type ExamStore = ReturnType<typeof useExamStore>

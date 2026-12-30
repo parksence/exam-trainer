@@ -27,11 +27,23 @@ function run(command, args, cwd) {
   })
 }
 
+/** clang을 먼저 쓰고, 없으면 gcc나 cc로 대신한다. */
+const C_COMPILER = ['clang', 'gcc', 'cc'].find((command) => {
+  try {
+    run(command, ['--version'])
+    return true
+  } catch {
+    return false
+  }
+})
+
 const RUNNERS = {
   c(dir, source) {
     writeFileSync(join(dir, 'main.c'), source)
+    if (!C_COMPILER) throw new Error('C 컴파일러(clang, gcc, cc)를 찾지 못했습니다')
     // 경고는 오류로, 정의되지 않은 동작과 메모리 오류는 실행 중단으로 처리한다.
-    run('clang', ['-std=c11', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', 'main.c', '-o', 'main'], dir)
+    // break가 빠진 switch는 출제 의도이므로 gcc의 -Wextra에 든 fallthrough 경고만 끈다.
+    run(C_COMPILER, ['-std=c11', '-Wall', '-Wextra', '-Werror', '-Wno-implicit-fallthrough', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', 'main.c', '-o', 'main'], dir)
     return run(join(dir, 'main'), [], dir)
   },
   java(dir, source) {

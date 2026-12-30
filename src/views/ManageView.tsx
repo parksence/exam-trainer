@@ -1,11 +1,21 @@
-import { Download, Pencil, Play, Plus, Trash2, Upload } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Download, Pencil, Play, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
 import { QuestionBadges } from '../components/question.tsx'
 import { QuestionEditor } from '../components/QuestionEditor.tsx'
 import { Button, ConfirmDialog, cx, Panel } from '../components/ui.tsx'
 import type { ExamStore } from '../hooks/useExamStore.ts'
-import { backupFileName } from '../lib/format.ts'
-import { type AppState, mergeStates, parseExport, serializeState } from '../lib/storage.ts'
+import { downloadJson } from '../lib/download.ts'
+import { backupFileName, formatStamp, recoveryMessage } from '../lib/format.ts'
+import {
+  type AppState,
+  mergeStates,
+  parseExport,
+  readLastBackupAt,
+  type RecoveryReport,
+  serializeState,
+  summarizeMerge,
+  writeLastBackupAt,
+} from '../lib/storage.ts'
 import type { Question } from '../types/exam.ts'
 
 export function ManageView({
@@ -20,10 +30,68 @@ export function ManageView({
   return (
     <div className="space-y-6">
       <h1 className="sr-only">내 문제와 데이터 관리</h1>
+      {store.recovery && <RecoveryCard report={store.recovery} onDismiss={store.dismissRecovery} />}
       <CustomQuestions store={store} onSolve={onSolve} />
       <BackupSection store={store} />
       <ResetSection onReset={onReset} />
     </div>
+  )
+}
+
+function RecoveryCard({ report, onDismiss }: { report: RecoveryReport; onDismiss: () => void }) {
+  const [confirming, setConfirming] = useState(false)
+  return (
+    <section
+      aria-labelledby="recovery-title"
+      className="rounded-2xl border border-warn-fill/40 bg-warn-soft p-4 text-sm"
+    >
+      <h2 id="recovery-title" className="flex items-center gap-1.5 text-[15px] font-bold text-warn">
+        <TriangleAlert size={18} aria-hidden className="shrink-0" />
+        손상된 저장 데이터
+      </h2>
+      <p className="mt-1">{recoveryMessage(report)}</p>
+      {!report.kept && (
+        <p className="mt-1 font-semibold">
+          저장 공간이 부족해 원본을 보관하지 못했습니다. 창을 닫기 전에 원본을 내려받으세요.
+        </p>
+      )}
+      {report.errors.length > 0 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer py-3 font-semibold md:py-1.5">
+            오류 내용 보기
+          </summary>
+          <ul className="max-h-40 list-disc overflow-y-auto pl-5 break-all">
+            {report.errors.map((e, i) => (
+              <li key={i}>{e}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button
+          onClick={() => downloadJson(report.original, `corrupt-original-${backupFileName()}`)}
+        >
+          <Download size={16} aria-hidden />
+          손상 전 원본 내려받기
+        </Button>
+        <Button variant="danger" onClick={() => setConfirming(true)}>
+          격리 기록 지우기
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={confirming}
+        title="격리 기록을 지울까요?"
+        confirmLabel="지우기"
+        danger
+        onCancel={() => setConfirming(false)}
+        onConfirm={onDismiss}
+      >
+        <p>
+          보관한 원본을 지웁니다. 격리된 항목은 다시 살릴 수 없으니 필요하면 먼저 원본을 내려받으세요.
+          지금 쓰는 학습 기록은 그대로입니다.
+        </p>
+      </ConfirmDialog>
+    </section>
   )
 }
 
@@ -113,22 +181,53 @@ function CustomQuestions({ store, onSolve }: { store: ExamStore; onSolve: (id: s
   )
 }
 
+/** 0건인 항목은 빼고 병합 결과를 문장으로 만든다. */
+function describeMerge(current: AppState, incoming: AppState): string[] {
+  const s = summarizeMerge(current, incoming)
+  const line = (label: string, parts: Array<[string, number]>) => {
+    const shown = parts.filter(([, n]) => n > 0).map(([name, n]) => `${name} ${n}개`)
+    return `${label}: ${shown.length > 0 ? shown.join(', ') : '변경 없음'}`
+  }
+  return [
+    line('풀이 기록', [
+      ['추가', s.progressAdded],
+      ['갱신', s.progressUpdated],
+    ]),
+    line('메모', [
+      ['그대로 유지', s.notesKept],
+      ['추가', s.notesAdded],
+      ['두 내용을 합침', s.notesCombined],
+    ]),
+    line('북마크', [
+      ['추가', s.bookmarksAdded],
+      ['해제', s.bookmarksRemoved],
+    ]),
+    line('나만의 문제', [
+      ['추가', s.questionsAdded],
+      ['갱신', s.questionsUpdated],
+    ]),
+    line('모의고사 기록', [
+      ['추가', s.examsAdded],
+      ['갱신', s.examsUpdated],
+    ]),
+  ]
+}
+
 function BackupSection({ store }: { store: ExamStore }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [incoming, setIncoming] = useState<{ name: string; state: AppState } | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [message, setMessage] = useState('')
   const [confirmOverwrite, setConfirmOverwrite] = useState(false)
+  const [lastBackupAt, setLastBackupAt] = useState(readLastBackupAt)
+  const preview = useMemo(
+    () => (incoming ? describeMerge(store.state, incoming.state) : []),
+    [store.state, incoming],
+  )
 
   const download = () => {
-    const url = URL.createObjectURL(
-      new Blob([serializeState(store.state)], { type: 'application/json' }),
-    )
-    const link = document.createElement('a')
-    link.href = url
-    link.download = backupFileName()
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    downloadJson(serializeState(store.state), backupFileName())
+    setLastBackupAt(writeLastBackupAt())
   }
 
   const read = async (file: File) => {
@@ -160,6 +259,9 @@ function BackupSection({ store }: { store: ExamStore }) {
         <p className="text-sm text-sub">
           풀이 기록, 메모, 모의고사 기록, 나만의 문제가 백업됩니다. 암기 카드의 숙지 상태는 들어가지
           않습니다.
+        </p>
+        <p className="text-sm font-medium tabular-nums">
+          {lastBackupAt ? `마지막 백업: ${formatStamp(lastBackupAt)}` : '아직 백업한 적이 없습니다'}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button onClick={download}>
@@ -204,8 +306,15 @@ function BackupSection({ store }: { store: ExamStore }) {
               풀이 기록 {Object.keys(incoming.state.progress).length}개, 나만의 문제{' '}
               {incoming.state.customQuestions.length}개, 모의고사 {incoming.state.mockExams.length}회
             </p>
-            <p className="mt-1 text-xs text-sub">
-              병합하면 문제마다 더 최근에 푼 기록을 남깁니다. 덮어쓰면 지금 데이터가 사라집니다.
+            <h3 className="mt-2 font-semibold">병합하면 이렇게 바뀝니다</h3>
+            <ul className="mt-0.5 list-disc pl-5 tabular-nums">
+              {preview.map((text) => (
+                <li key={text}>{text}</li>
+              ))}
+            </ul>
+            <p className="mt-1.5 text-xs text-sub">
+              풀이 기록은 문제마다 더 최근에 푼 쪽을 쓰고, 서로 다른 메모는 모두 남깁니다. 덮어쓰면 지금
+              데이터가 사라집니다.
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
               <Button

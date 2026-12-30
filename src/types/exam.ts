@@ -71,6 +71,8 @@ export interface QuestionProgress {
   lastResult: AttemptResult
   bookmarked: boolean
   note?: string
+  /** 북마크나 메모를 마지막으로 바꾼 시각. 다른 기기의 기록과 합칠 때 쓴다 */
+  metaUpdatedAt?: string
 }
 
 export type ProgressMap = Record<string, QuestionProgress>

@@ -40,6 +40,23 @@ export function formatDateTime(iso: string): string {
   })
 }
 
+/** 2026-12-30 09:20처럼 자릿수가 고정된 현지 시각. */
+export function formatStamp(iso: string): string {
+  const d = new Date(iso)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+export function recoveryMessage(r: {
+  recovered: number
+  quarantined: number
+  unreadable: boolean
+}): string {
+  return r.unreadable
+    ? '저장 데이터를 읽지 못해 새로 시작했습니다. 원본은 지우지 않고 따로 두었습니다.'
+    : `일부 저장 데이터가 손상되어 ${r.recovered}건을 복구하고 ${r.quarantined}건을 격리했습니다.`
+}
+
 export function backupFileName(now: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `exam-trainer-backup-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}.json`

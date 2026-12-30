@@ -237,13 +237,12 @@ function ExamRunner({
 
       <Panel>
         <header className="mb-3 flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="mb-1 flex flex-wrap gap-1">
-              <QuestionBadges question={question} />
-            </div>
-            <h2 className="text-lg leading-snug font-bold">
-              {current + 1}. {question.title}
+          <div className="flex min-h-11 min-w-0 items-center gap-2 md:min-h-9">
+            {/* 제목과 세부 과목이 풀이의 힌트가 되므로 채점이 끝난 결과 화면에서만 보여 준다. */}
+            <h2 className="text-lg leading-snug font-bold tabular-nums">
+              문제 {current + 1} / {total}
             </h2>
+            <Badge>{100 / total}점</Badge>
           </div>
           <Button
             aria-pressed={flagged}
@@ -388,6 +387,9 @@ function ExamResult({
               </div>
               {question && (
                 <>
+                  <div className="mb-2 flex flex-wrap gap-1">
+                    <QuestionBadges question={question} />
+                  </div>
                   <AnswerCompare question={question} userAnswer={a.userAnswer} correct={a.isCorrect} />
                   <div className="mt-2 flex flex-wrap gap-2">
                     <Button
