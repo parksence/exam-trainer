@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CKA } from '../../data/tracks/cka/index.ts'
 import { findObject } from '../k8sCluster.ts'
 import { evaluateClusterState, seedClusterForQuestion } from '../k8sScenarios.ts'
-import { runClusterShell } from '../k8sShell.ts'
+import { completeClusterCommand, runClusterShell } from '../k8sShell.ts'
 
 const byId = new Map(CKA.questions.map((q) => [q.id, q]))
 
@@ -143,5 +143,13 @@ spec:
 `
     runClusterShell(cluster, 'k apply -f deny.yaml')
     expect(runClusterShell(cluster, 'k exec frontend -n prod -- curl db:5432').tone).toBe('err')
+  })
+
+  it('실시간 클러스터 Tab 자동완성이 네임스페이스·리소스·VFS 파일 경로를 완성한다', () => {
+    const cluster = seedClusterForQuestion(byId.get('cka-ts-01')!)
+    cluster.files['/home/candidate/pod-test.yaml'] = 'apiVersion: v1\nkind: Pod\n'
+    expect(completeClusterCommand('k get pods -n pay', cluster)).toBe('k get pods -n payments')
+    expect(completeClusterCommand('vi pod-', cluster)).toBe('vi pod-test.yaml')
+    expect(completeClusterCommand('k desc', cluster)).toBe('k describe')
   })
 })

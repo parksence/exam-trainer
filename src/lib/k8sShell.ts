@@ -1325,3 +1325,110 @@ export function runClusterShell(cluster: K8sCluster, rawLine: string): ShellRunR
     ...(openEditor ? { openEditor } : {}),
   }
 }
+
+const KUBECTL_VERBS = [
+  'get',
+  'describe',
+  'logs',
+  'apply',
+  'create',
+  'edit',
+  'delete',
+  'run',
+  'expose',
+  'set',
+  'scale',
+  'rollout',
+  'label',
+  'taint',
+  'cordon',
+  'uncordon',
+  'drain',
+  'patch',
+  'auth',
+  'exec',
+  'config',
+  'api-resources',
+]
+
+const KUBECTL_KINDS = [
+  'pods',
+  'deployments',
+  'services',
+  'nodes',
+  'namespaces',
+  'configmaps',
+  'secrets',
+  'roles',
+  'rolebindings',
+  'clusterroles',
+  'clusterrolebindings',
+  'serviceaccounts',
+  'pv',
+  'pvc',
+  'storageclasses',
+  'networkpolicies',
+  'ingress',
+  'gateways',
+  'httproutes',
+]
+
+/** 현재 클러스터의 네임스페이스·리소스·가상 파일시스템(VFS)을 기준으로 실시간 Tab 자동완성을 수행한다. */
+export function completeClusterCommand(input: string, cluster: K8sCluster): string | null {
+  const trailingSpace = /\s$/.test(input)
+  const parts = input.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return null
+
+  const last = trailingSpace ? '' : (parts.at(-1) ?? '')
+  const prev = trailingSpace ? parts.at(-1) : parts.at(-2)
+  const prefix = trailingSpace ? input : input.slice(0, input.length - last.length)
+
+  const pick = (candidates: string[]): string | null => {
+    const match = candidates.find((c) => c.startsWith(last) && c !== last)
+    return match ? `${prefix}${match}` : null
+  }
+
+  // -n / --namespace 뒤에는 실제 네임스페이스 목록
+  if (prev === '-n' || prev === '--namespace') {
+    return pick(cluster.namespaces)
+  }
+
+  // -f / vi / vim / nano / cat 뒤에는 실제 VFS 파일 경로
+  if (prev === '-f' || prev === 'vi' || prev === 'vim' || prev === 'nano' || prev === 'cat' || prev === 'head' || prev === 'tail') {
+    const fileCandidates = Object.keys(cluster.files).flatMap((p) => {
+      const rel = p.startsWith(`${cluster.cwd}/`) ? p.slice(cluster.cwd.length + 1) : null
+      return rel ? [rel, p] : [p]
+    })
+    return pick(fileCandidates)
+  }
+
+  const cmd = parts[0]
+  if (cmd === 'k' || cmd === 'kubectl') {
+    if (parts.length === 1 && trailingSpace) return `${prefix}get `
+    if (parts.length === 2 && !trailingSpace) return pick(KUBECTL_VERBS)
+    const verb = parts[1]
+    if (verb === 'config' && (parts.length === 2 || (parts.length === 3 && !trailingSpace))) {
+      return pick(['use-context', 'current-context', 'get-contexts'])
+    }
+    if (
+      ['get', 'describe', 'edit', 'delete', 'scale', 'label', 'patch'].includes(verb ?? '') &&
+      (parts.length === 2 || (parts.length === 3 && !trailingSpace))
+    ) {
+      return pick(KUBECTL_KINDS)
+    }
+    // 리소스 이름 자동완성 (현재 네임스페이스 우선)
+    const nsIdx = parts.findIndex((p) => p === '-n' || p === '--namespace')
+    const targetNs = nsIdx >= 0 ? parts[nsIdx + 1] : undefined
+    const names = Array.from(
+      new Set(
+        cluster.objects
+          .filter((o) => !targetNs || o.metadata.namespace === targetNs || !o.metadata.namespace)
+          .map((o) => o.metadata.name),
+      ),
+    )
+    const matchedName = pick(names)
+    if (matchedName) return matchedName
+  }
+
+  return null
+}

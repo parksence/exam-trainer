@@ -173,9 +173,13 @@ function TrackApp({
   }
 
   const saveFailed = store.saveFailed || mock.saveFailed
+  const isCkaFocus =
+    store.track.id === 'cka' &&
+    (view === 'practice' || (view === 'mock' && mock.session !== null && !recordId))
 
   return (
-    <div className="app-root min-h-dvh pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-6">
+    <div className={cx('app-root min-h-dvh', !isCkaFocus && 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-6')}>
+      {!isCkaFocus && (
       <a
         href="#main-content"
         onClick={(e) => {
@@ -188,6 +192,8 @@ function TrackApp({
       >
         본문 바로가기
       </a>
+      )}
+      {!isCkaFocus && (
       <header className="sticky top-0 z-20 h-14 border-b border-line/70 bg-surface/82 backdrop-blur-xl">
         <div className="mx-auto flex h-full max-w-6xl items-center gap-2 px-3 whitespace-nowrap md:px-4">
           <TrackSwitcher store={store} onSwitch={onSwitchTrack} />
@@ -228,6 +234,7 @@ function TrackApp({
           </Button>
         </div>
       </header>
+      )}
 
       {saveFailed && !bannerClosed && (
         <div role="alert" className="border-b bg-bad-soft">
@@ -289,8 +296,10 @@ function TrackApp({
         id="main-content"
         tabIndex={-1}
         className={cx(
-          'scroll-mt-14 outline-none mx-auto px-3 py-3 md:px-4 md:py-4',
-          store.track.id === 'cka' && (view === 'mock' || view === 'practice') ? 'max-w-[1360px]' : 'max-w-6xl',
+          'outline-none',
+          isCkaFocus
+            ? 'h-dvh w-full overflow-hidden p-0'
+            : 'mx-auto max-w-6xl scroll-mt-14 px-3 py-3 md:px-4 md:py-4',
         )}
       >
         {view === 'dashboard' && (
@@ -302,7 +311,7 @@ function TrackApp({
             onOpenMock={openMock}
           />
         )}
-        <div hidden={view !== 'practice'}>
+        <div hidden={view !== 'practice'} className={cx(isCkaFocus && view === 'practice' && 'h-full')}>
           {loadedStore ? (
             <Suspense fallback={<ViewSkeleton />}>
               <PracticeView
@@ -312,6 +321,8 @@ function TrackApp({
                 initialFilters={practice.filters}
                 focusId={practice.focusId}
                 onPrint={setPrintExam}
+                onExit={() => go('dashboard')}
+                theme={theme}
               />
             </Suspense>
           ) : (
@@ -326,6 +337,8 @@ function TrackApp({
               onPrint={setPrintExam}
               mock={mock}
               recordId={recordId}
+              onExit={() => go('dashboard')}
+              theme={theme}
               onSelectRecord={(id) => {
                 setRecordId(id)
                 window.scrollTo(0, 0)
@@ -365,6 +378,7 @@ function TrackApp({
         </Suspense>
       )}
 
+      {!isCkaFocus && (
       <nav
         aria-label="주 메뉴"
         className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-line/70 bg-surface/88 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
@@ -397,6 +411,7 @@ function TrackApp({
           </button>
         ))}
       </nav>
+      )}
     </div>
   )
 }

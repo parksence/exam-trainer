@@ -1,8 +1,10 @@
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, Flag, Printer, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CategoryIcon } from '../components/category.tsx'
 import { CkaWorkspace } from '../components/CkaWorkspace.tsx'
 import { OpenBookBar, OpenBookLinks } from '../components/DocsAndLab.tsx'
+import type { K8sCluster } from '../lib/k8sCluster.ts'
+import { seedClusterForQuestion } from '../lib/k8sScenarios.ts'
 import {
   AnswerCompare,
   AnswerInput,
@@ -40,6 +42,8 @@ export function MockExamView({
   onSelectRecord,
   onReviewWrong,
   onPrint,
+  onExit,
+  theme,
 }: {
   store: LoadedStore
   mock: MockSessionStore
@@ -47,6 +51,8 @@ export function MockExamView({
   onSelectRecord: (id: string | undefined) => void
   onReviewWrong: () => void
   onPrint: (exam: PrintExam | null) => void
+  onExit?: () => void
+  theme?: { dark: boolean; toggle: () => void }
 }) {
   const record = store.state.mockExams.find((m) => m.id === recordId)
   if (record) {
@@ -61,7 +67,9 @@ export function MockExamView({
       />
     )
   }
-  if (mock.session) return <ExamRunner session={mock.session} mock={mock} store={store} />
+  if (mock.session) {
+    return <ExamRunner session={mock.session} mock={mock} store={store} onExit={onExit} theme={theme} />
+  }
   return <ExamStart store={store} onStart={mock.start} onSelectRecord={onSelectRecord} onPrint={onPrint} />
 }
 
@@ -304,7 +312,7 @@ function ExamStart({
 
 // ---------- 응시 ----------
 
-function ExamClock({ session }: { session: MockSession }) {
+function ExamClock({ session, compact = false }: { session: MockSession; compact?: boolean }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 500)
@@ -313,9 +321,41 @@ function ExamClock({ session }: { session: MockSession }) {
   const deadline = deadlineOf(session)
   if (deadline === null) {
     const elapsed = Math.max(0, Math.floor((now - Date.parse(session.startedAt)) / 1000))
-    return <span className="text-sm font-semibold tabular-nums">경과 {formatClock(elapsed)}</span>
+    return compact ? (
+      <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-slate-200/90 bg-slate-50 px-2 font-mono text-xs font-semibold whitespace-nowrap text-slate-700 tabular-nums dark:border-white/[0.09] dark:bg-[#0B0E14] dark:text-slate-200 sm:px-2.5">
+        <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />
+        {formatClock(elapsed)}
+      </span>
+    ) : (
+      <span className="text-sm font-semibold tabular-nums">경과 {formatClock(elapsed)}</span>
+    )
   }
   const left = Math.max(0, Math.ceil((deadline - now) / 1000))
+  if (compact) {
+    return (
+      <span
+        role="timer"
+        aria-label="남은 시간"
+        className={cx(
+          'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 font-mono text-[12px] font-bold tracking-wide whitespace-nowrap tabular-nums sm:px-2.5 sm:text-[13px]',
+          left <= 300
+            ? 'border-rose-500/40 bg-rose-500/12 text-rose-600 dark:text-rose-300'
+            : left <= 900
+              ? 'border-amber-500/40 bg-amber-500/12 text-amber-600 dark:text-amber-300'
+              : 'border-slate-200/90 bg-slate-50 text-slate-800 dark:border-white/[0.09] dark:bg-[#0B0E14] dark:text-slate-100',
+        )}
+      >
+        <span
+          className={cx(
+            'size-1.5 shrink-0 rounded-full',
+            left <= 300 ? 'bg-rose-500' : left <= 900 ? 'bg-amber-400' : 'bg-emerald-500',
+          )}
+          aria-hidden
+        />
+        {formatClock(left)}
+      </span>
+    )
+  }
   return (
     <span
       role="timer"
@@ -331,13 +371,19 @@ function ExamRunner({
   session,
   mock,
   store,
+  onExit,
+  theme,
 }: {
   session: MockSession
   mock: MockSessionStore
   store: LoadedStore
+  onExit?: () => void
+  theme?: { dark: boolean; toggle: () => void }
 }) {
   const [showPlate, setShowPlate] = useState(false)
   const [dialog, setDialog] = useState<'submit' | 'discard' | null>(null)
+  // CKA 17문항 각각의 인메모리 클러스터 상태를 문항 이동 시에도 독립적으로 보존한다.
+  const clustersRef = useRef<Map<string, K8sCluster>>(new Map())
   const { questionIds, current } = session
   const total = questionIds.length
   const id = questionIds[current]!
@@ -444,6 +490,91 @@ function ExamRunner({
     )
   }
 
+  // CKA 모의고사는 실제 PSI Bridge + XFCE처럼 100dvh 풀스크린 시험 셸로 실행한다.
+  if (store.track.id === 'cka') {
+    const clusterKey = `${session.id}:${id}`
+    if (!clustersRef.current.has(clusterKey)) {
+      clustersRef.current.set(clusterKey, seedClusterForQuestion(question, session.answers[id] ?? ''))
+    }
+    const activeCluster = clustersRef.current.get(clusterKey)!
+
+    return (
+      <>
+        <CkaWorkspace
+          key={id}
+          question={question}
+          value={session.answers[id] ?? ''}
+          onChange={(value) => mock.update((s) => ({ answers: { ...s.answers, [id]: value } }))}
+          mode="mock"
+          externalCluster={activeCluster}
+          onResetExternalCluster={() => {
+            const fresh = seedClusterForQuestion(question, '')
+            clustersRef.current.set(clusterKey, fresh)
+            return fresh
+          }}
+          footerCenter={
+            <button
+              type="button"
+              onClick={() => setDialog('discard')}
+              className="inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.06] dark:hover:text-slate-100"
+            >
+              시험 중단
+            </button>
+          }
+          topBar={{
+            index: current,
+            total,
+            items: questionIds.map((qid) => ({
+              id: qid,
+              title: store.byId.get(qid)?.title ?? qid,
+              solved: isAnswered(session, qid),
+              flagged: session.flags.includes(qid),
+            })),
+            weightLabel: `Weight ${Math.round(points * 100) / 100}%`,
+            flagged,
+            flagLabel: 'Flag',
+            onToggleFlag: toggleFlag,
+            onSelectIndex: move,
+            onPrev: () => move(current - 1),
+            onNext: () => move(current + 1),
+            canPrev: current > 0,
+            canNext: current < total - 1,
+            onExit: onExit ?? (() => setDialog('discard')),
+            timerNode: <ExamClock session={session} compact />,
+            primaryActionLabel: 'End Exam',
+            onPrimaryAction: () => setDialog('submit'),
+            themeToggle: theme,
+          }}
+        />
+        <ConfirmDialog
+          open={dialog === 'submit'}
+          title="답안을 제출할까요?"
+          confirmLabel="제출"
+          onCancel={() => setDialog(null)}
+          onConfirm={() => mock.submit()}
+        >
+          <p className="text-sm text-sub">
+            {total}문항 중 {answered}문항을 작성했습니다.
+            {answered < total && ` 남은 ${total - answered}문항은 오답으로 채점됩니다.`}
+          </p>
+        </ConfirmDialog>
+        <ConfirmDialog
+          open={dialog === 'discard'}
+          title="시험을 그만둘까요?"
+          confirmLabel="그만두기"
+          danger
+          onCancel={() => setDialog(null)}
+          onConfirm={() => {
+            setDialog(null)
+            mock.discard()
+          }}
+        >
+          <p className="text-sm text-sub">지금까지 쓴 답안은 저장되지 않습니다.</p>
+        </ConfirmDialog>
+      </>
+    )
+  }
+
   return (
     <div className="space-y-3">
       <h1 className="sr-only">모의고사 응시</h1>
@@ -515,26 +646,7 @@ function ExamRunner({
         )}
       </div>
 
-      {store.track.id === 'cka' ? (
-        <CkaWorkspace
-          key={id}
-          question={question}
-          value={session.answers[id] ?? ''}
-          onChange={(value) => mock.update((s) => ({ answers: { ...s.answers, [id]: value } }))}
-          mode="mock"
-          examMeta={{
-            index: current,
-            total,
-            points,
-            flagged,
-            onToggleFlag: toggleFlag,
-            onPrev: () => move(current - 1),
-            onNext: () => move(current + 1),
-            onSubmit: () => setDialog('submit'),
-          }}
-        />
-      ) : (
-        <Panel>
+      <Panel>
           <header className="mb-3 flex items-start justify-between gap-2">
             <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:min-h-9">
               {/* 제목과 세부 과목이 풀이의 힌트가 되므로 채점이 끝난 결과 화면에서만 보여 준다. */}
@@ -585,7 +697,6 @@ function ExamRunner({
             />
           </QuestionSplit>
         </Panel>
-      )}
 
       <ConfirmDialog
         open={dialog === 'submit'}
