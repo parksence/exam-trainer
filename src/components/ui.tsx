@@ -2,6 +2,7 @@ import { ChevronDown } from 'lucide-react'
 import {
   type ButtonHTMLAttributes,
   type ReactNode,
+  type Ref,
   type SelectHTMLAttributes,
   useEffect,
   useId,
@@ -30,7 +31,7 @@ export function Button({
   variant = 'secondary',
   className,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; ref?: Ref<HTMLButtonElement> }) {
   return (
     <button
       type="button"

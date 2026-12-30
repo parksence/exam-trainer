@@ -9,6 +9,16 @@ const common = {
 
 const PROMPT = '다음 코드의 실행 결과를 쓰시오.'
 
+const blank = {
+  ...common,
+  type: 'code-blank',
+  matchMode: 'keyword-all',
+  ordered: true,
+  difficulty: 2,
+} as const
+
+const BLANK_PROMPT = '실행 결과가 아래와 같도록 빈칸에 들어갈 코드를 쓰시오.'
+
 const cQuestions: Question[] = [
   {
     ...common,
@@ -578,6 +588,144 @@ int main(void) {
       { line: 15, title: '마지막 출력', state: '5.0 / 4 = 1.25' },
     ],
     tags: ['포인터 배열', '포인터', '형변환', 'printf', '최신기출경향'],
+  },
+  {
+    ...blank,
+    id: 'prog-c-14',
+    subcategory: 'c',
+    title: '구조체 포인터와 값 교환의 빈칸',
+    prompt: `sell은 포인터로 받은 구조체의 재고를 줄이고, swap은 두 변수의 값을 맞바꾼다. ${BLANK_PROMPT}`,
+    code: {
+      language: 'c',
+      content: String.raw`#include <stdio.h>
+
+struct item {
+    int code;
+    int stock;
+};
+
+void sell(struct item *p, int count) {
+    p( ㉠ )stock -= count;
+}
+
+void swap(int *a, int *b) {
+    int temp = ( ㉡ );
+    *a = *b;
+    *b = temp;
+}
+
+int main(void) {
+    struct item x = {7, 30};
+
+    sell(( ㉢ ), 4);
+    swap(&x.code, &x.stock);
+    printf("%d %d\n", x.code, x.stock);
+    return 0;
+}`,
+    },
+    expectedOutput: '26 7',
+    answers: ['->, *a, &x', '->, *a|a[0]|*(a), &x|&(x)'],
+    hints: ['화살표 연산자, 역참조 연산자, 주소 연산자', '㉠은 구조체 포인터로 멤버에 접근한다. ㉡은 *b를 덮어쓰기 전에 a가 가리키는 값을 보관한다. ㉢은 매개변수가 포인터이므로 구조체 자체가 아니라 그 주소를 넘긴다.'],
+    explanation:
+      'p는 구조체를 가리키는 포인터이므로 멤버에는 p->stock 또는 (*p).stock으로 접근한다. a는 주소이므로 값을 임시 변수에 담으려면 역참조한 *a를 쓴다. sell이 원본을 바꾸려면 주소 &x를 받아야 한다. 재고는 30 - 4 = 26이 되고, 교환한 뒤 code는 26, stock은 7이다.',
+    traceSteps: [
+      { line: 21, title: '주소를 넘겨 호출', state: 'p → x, count = 4' },
+      { line: 9, title: '재고 감소', state: 'x.stock = 30 - 4 = 26' },
+      { line: 13, title: '첫 값 보관', state: 'temp = x.code = 7' },
+      { line: 15, title: '교환 완료', state: 'x.code = 26, x.stock = 7' },
+      { line: 23, title: '출력', state: '26 7' },
+    ],
+    tags: ['포인터', '구조체', 'swap', '코드 빈칸'],
+  },
+  {
+    ...blank,
+    id: 'prog-c-15',
+    subcategory: 'c',
+    title: '동적 배열의 할당과 해제 빈칸',
+    prompt: `정수 5개를 담을 메모리를 할당하여 모든 칸에 제곱수를 채우고, 다 쓴 메모리를 돌려준다. ${BLANK_PROMPT}`,
+    code: {
+      language: 'c',
+      content: String.raw`#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n = 5;
+    int sum = 0;
+    int *arr = (int *)( ㉠ )(n * ( ㉡ )(int));
+
+    if (arr == NULL) {
+        return 1;
+    }
+    for (int i = 0; ( ㉢ ); i++) {
+        arr[i] = (i + 1) * (i + 1);
+        sum += arr[i];
+    }
+    printf("%d %d\n", arr[n - 1], sum);
+    ( ㉣ )(arr);
+    return 0;
+}`,
+    },
+    expectedOutput: '25 55',
+    answers: [
+      'malloc, sizeof, i < n, free',
+      'malloc, sizeof, i < n|n > i|i != n|n != i|i <= n - 1|i < 5|i <= 4, free',
+    ],
+    hints: ['stdlib.h의 할당 함수와 해제 함수, 자료형의 크기를 구하는 연산자', '㉡은 자료형 하나의 바이트 수를 구해 칸 수와 곱한다. ㉢은 마지막 첨자가 n - 1이 되도록 반복을 멈추는 조건이다.'],
+    explanation:
+      'malloc은 필요한 바이트 수를 받아 메모리를 할당하고, sizeof(int)는 int 하나의 바이트 수를 구한다. 첨자는 0부터 n - 1까지이므로 조건은 i < n이다. i <= n으로 쓰면 할당한 범위를 벗어난다. 마지막 칸은 5 * 5 = 25이고 합은 1 + 4 + 9 + 16 + 25 = 55이다. 다 쓴 메모리는 free로 해제한다.',
+    traceSteps: [
+      { line: 7, title: '메모리 할당', state: 'arr → int 5칸, 값은 아직 정해지지 않음' },
+      { line: 14, title: 'i = 0부터 2까지', state: 'arr = {1, 4, 9}, sum = 14' },
+      { line: 14, title: 'i = 3과 4', state: 'arr[3] = 16, arr[4] = 25, sum = 55' },
+      { line: 12, title: '반복 종료', state: 'i = 5, 5 < 5는 거짓' },
+      { line: 17, title: '메모리 해제', state: '25 55를 출력한 뒤 arr을 해제' },
+    ],
+    tags: ['동적 메모리', 'malloc', 'sizeof', '반복문', '코드 빈칸'],
+  },
+  {
+    ...blank,
+    id: 'prog-c-16',
+    subcategory: 'c',
+    difficulty: 3,
+    title: '재귀로 1인 비트 세기의 빈칸',
+    prompt: `count_bits는 n을 2진수로 나타냈을 때 1인 비트의 수를, power는 base의 e제곱을 재귀로 구한다. ㉡과 ㉢에는 비트 연산자를 쓴다. ${BLANK_PROMPT}`,
+    code: {
+      language: 'c',
+      content: String.raw`#include <stdio.h>
+
+int count_bits(unsigned int n) {
+    if (n == 0) {
+        return ( ㉠ );
+    }
+    return (int)(n ( ㉡ ) 1u) + count_bits(n ( ㉢ ) 1);
+}
+
+int power(int base, int e) {
+    if (e == 0) {
+        return 1;
+    }
+    return base * power(base, ( ㉣ ));
+}
+
+int main(void) {
+    printf("%d %d\n", count_bits(13), count_bits(255));
+    printf("%d\n", power(3, 4));
+    return 0;
+}`,
+    },
+    expectedOutput: '3 8\n81',
+    answers: ['0, &, >>, e - 1', '0, &, >>, e - 1|e + -1|-1 + e'],
+    hints: ['비트 AND, 오른쪽 시프트', '㉡은 맨 오른쪽 비트만 남기고, ㉢은 그 비트를 버려 다음 비트를 맨 오른쪽으로 옮긴다. ㉠과 ㉣은 재귀가 끝나는 값과 문제의 크기를 줄이는 식이다.'],
+    explanation:
+      'n & 1은 맨 오른쪽 비트가 1이면 1, 아니면 0이다. n >> 1은 비트를 오른쪽으로 한 칸 밀어 다음 비트를 검사하게 한다. n이 0이면 남은 1이 없으므로 0을 돌려준다. 13은 2진수로 1101이라 3개, 255는 11111111이라 8개이다. power는 지수를 1씩 줄이며 base를 곱하므로 3을 네 번 곱한 81이 된다.',
+    traceSteps: [
+      { line: 7, title: 'count_bits(13)', state: '1101의 끝 비트 1, 다음 호출은 count_bits(6)' },
+      { line: 7, title: 'count_bits(6), count_bits(3)', state: '110의 끝 비트 0, 11의 끝 비트 1' },
+      { line: 7, title: 'count_bits(1)', state: '끝 비트 1, 다음 호출은 count_bits(0)' },
+      { line: 5, title: '재귀 종료', state: 'count_bits(0) = 0, 합계 1 + 0 + 1 + 1 = 3' },
+      { line: 14, title: 'power(3, 4)', state: '3 * 3 * 3 * 3 * power(3, 0) = 81' },
+    ],
+    tags: ['재귀함수', '비트 연산', '시프트', '코드 빈칸'],
   },
 ]
 
@@ -1193,6 +1341,163 @@ public class Main {
     ],
     tags: ['enum', '생성자', 'switch', '최신기출경향'],
   },
+  {
+    ...blank,
+    id: 'prog-java-14',
+    subcategory: 'java',
+    title: '상속과 인터페이스 구현의 빈칸',
+    prompt: `Manager는 추상 클래스 Staff를 상속하고 인터페이스 Payable을 구현한다. Manager의 생성자는 부모 생성자를 호출한다. ${BLANK_PROMPT}`,
+    code: {
+      language: 'java',
+      content: String.raw`interface Payable {
+    int pay();
+}
+
+abstract class Staff {
+    protected String name;
+
+    Staff(String name) {
+        this.name = name;
+    }
+}
+
+class Manager ( ㉠ ) Staff ( ㉡ ) Payable {
+    private int base;
+
+    Manager(String name, int base) {
+        ( ㉢ )(name);
+        this.base = base;
+    }
+
+    public int pay() {
+        return base + 50;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        Manager m = new Manager("Kim", 300);
+        Payable p = m;
+        System.out.println(m.name + " " + p.pay());
+    }
+}`,
+    },
+    expectedOutput: 'Kim 350',
+    answers: ['extends, implements, super'],
+    hints: ['클래스 상속, 인터페이스 구현, 부모 생성자 호출에 쓰는 예약어', '클래스는 하나만 상속할 수 있고 인터페이스는 여러 개를 구현할 수 있다. 부모 생성자 호출은 자식 생성자의 첫 문장에 쓴다.'],
+    explanation:
+      '클래스를 상속할 때는 extends, 인터페이스를 구현할 때는 implements를 쓰며 extends가 먼저 온다. Staff에는 매개변수 없는 생성자가 없으므로 Manager의 생성자가 super(name)으로 부모 생성자를 직접 호출해야 한다. pay()는 300 + 50 = 350을 돌려준다.',
+    traceSteps: [
+      { line: 28, title: '객체 생성', state: 'Manager("Kim", 300) 호출' },
+      { line: 17, title: '부모 생성자 호출', state: 'Staff의 생성자가 name = "Kim"으로 초기화' },
+      { line: 18, title: '자식 필드 초기화', state: 'base = 300' },
+      { line: 30, title: '출력', state: 'p.pay() = 300 + 50 = 350', note: 'Kim 350' },
+    ],
+    tags: ['상속', '인터페이스', '추상클래스', 'super', '코드 빈칸'],
+  },
+  {
+    ...blank,
+    id: 'prog-java-15',
+    subcategory: 'java',
+    difficulty: 3,
+    title: 'HashSet의 중복 판단 메서드 빈칸',
+    prompt: `HashSet이 좌표가 같은 Point를 같은 원소로 다루도록 Object의 두 메서드를 재정의한다. ㉣은 집합을 바꾸지 않고 원소가 있는지만 확인하는 메서드이다. ${BLANK_PROMPT}`,
+    code: {
+      language: 'java',
+      content: String.raw`import java.util.HashSet;
+import java.util.Set;
+
+class Point {
+    private final int x, y;
+
+    Point(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    @Override
+    public boolean ( ㉠ )(Object o) {
+        if (!(o ( ㉡ ) Point)) {
+            return false;
+        }
+        Point p = (Point) o;
+        return x == p.x && y == p.y;
+    }
+
+    @Override
+    public int ( ㉢ )() {
+        return 31 * x + y;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        Set<Point> set = new HashSet<>();
+        set.add(new Point(1, 2));
+        set.add(new Point(1, 2));
+        set.add(new Point(2, 1));
+        System.out.println(set.size());
+        System.out.println(set.( ㉣ )(new Point(2, 1)));
+    }
+}`,
+    },
+    expectedOutput: '2\ntrue',
+    answers: ['equals, instanceof, hashCode, contains'],
+    hints: ['내용 비교 메서드, 형 검사 연산자, 해시값 메서드, 포함 여부 메서드', 'HashSet은 먼저 해시값으로 저장 위치를 찾고, 같은 위치에 있는 객체끼리 내용을 비교한다. 그래서 두 메서드를 함께 재정의해야 한다.'],
+    explanation:
+      'HashSet은 hashCode()로 위치를 찾고 equals()로 같은 객체인지 확인한다. 둘을 함께 재정의했으므로 좌표가 (1, 2)인 두 객체는 하나로 저장되어 크기는 2이다. instanceof는 객체가 그 클래스의 인스턴스인지 검사한다. contains도 같은 방법으로 비교하므로 새로 만든 Point(2, 1)을 찾아 true를 돌려준다.',
+    traceSteps: [
+      { line: 30, title: '첫 번째 추가', state: '(1, 2)의 해시값 33, 새 원소로 저장' },
+      { line: 31, title: '두 번째 추가', state: '해시값 33이 같고 내용 비교도 true', note: '중복이므로 추가하지 않는다' },
+      { line: 32, title: '세 번째 추가', state: '(2, 1)의 해시값 63, 새 원소로 저장' },
+      { line: 33, title: '크기 출력', state: '2' },
+      { line: 34, title: '포함 여부 출력', state: '해시값 63과 좌표가 같은 원소가 있으므로 true' },
+    ],
+    tags: ['equals', '컬렉션', '오버라이딩', 'HashSet', '코드 빈칸'],
+  },
+  {
+    ...blank,
+    id: 'prog-java-16',
+    subcategory: 'java',
+    title: '예외 처리와 배열 순회의 빈칸',
+    prompt: `배열의 문자열을 하나씩 정수로 바꿔 더하고, 정수로 바꿀 수 없는 값이 있으면 합계에서 1을 뺀다. ${BLANK_PROMPT}`,
+    code: {
+      language: 'java',
+      content: String.raw`public class Main {
+    static int parse(String[] values) {
+        int sum = 0;
+        for (String v ( ㉠ ) values) {
+            ( ㉡ ) {
+                sum += Integer.parseInt(v);
+            } ( ㉢ ) (NumberFormatException e) {
+                sum -= 1;
+            }
+        }
+        return sum;
+    }
+
+    public static void main(String[] args) {
+        String[] data = {"10", "x", "25"};
+        int[] nums = {4, 8, 15};
+
+        System.out.println(parse(data));
+        System.out.println(nums[nums.( ㉣ ) - 1]);
+    }
+}`,
+    },
+    expectedOutput: '34\n15',
+    answers: [':, try, catch, length'],
+    hints: ['향상된 for문의 구분 기호, 예외 처리 예약어 두 개, 배열의 크기', '예외가 날 수 있는 문장을 감싸는 블록과 예외를 받는 블록을 구분한다. 배열의 크기는 메서드가 아니라 필드라서 괄호를 붙이지 않는다.'],
+    explanation:
+      '향상된 for문은 for (자료형 변수 : 배열) 형식이다. 예외가 날 수 있는 문장은 try 블록에 두고 catch에서 예외를 받는다. "x"는 정수로 바꿀 수 없어 1을 빼므로 10 - 1 + 25 = 34이다. 배열의 크기는 필드 length로 구하며, 마지막 첨자는 length - 1이라 15가 출력된다.',
+    traceSteps: [
+      { line: 6, title: '첫 번째 값 "10"', state: 'sum = 0 + 10 = 10' },
+      { line: 8, title: '두 번째 값 "x"', state: 'NumberFormatException 발생, sum = 10 - 1 = 9' },
+      { line: 6, title: '세 번째 값 "25"', state: 'sum = 9 + 25 = 34' },
+      { line: 19, title: '마지막 원소 출력', state: 'nums[3 - 1] = 15' },
+    ],
+    tags: ['예외처리', '배열', '반복문', '코드 빈칸'],
+  },
 ]
 
 const pythonQuestions: Question[] = [
@@ -1691,6 +1996,105 @@ print(f"{name}:{qty}", i)`,
       { line: 15, title: '마지막 출력', state: 'bag:5와 반복문에 남은 i = 3' },
     ],
     tags: ['enumerate', '딕셔너리', '언패킹', '튜플', '최신기출경향'],
+  },
+  {
+    ...blank,
+    id: 'prog-py-14',
+    subcategory: 'python',
+    title: '슬라이싱 간격과 문자열 결합의 빈칸',
+    prompt: `글자와 숫자가 번갈아 나오는 문자열에서 글자만 뽑고, 그 순서를 뒤집어 숫자와 붙임표로 잇는다. ${BLANK_PROMPT}`,
+    code: {
+      language: 'python',
+      content: String.raw`code = 'a1b2c3d4'
+
+letters = code[::( ㉠ )]
+digits = code[1::2]
+backward = letters[::( ㉡ )]
+
+print(letters)
+print('-'.( ㉢ )([backward, digits]))`,
+    },
+    expectedOutput: 'abcd\ndcba-1234',
+    answers: ['2, -1, join'],
+    hints: ['두 칸씩, 거꾸로 한 칸씩, 리스트를 문자열로 잇는 메서드', '[시작:끝:간격]에서 시작과 끝을 비우면 전체를 훑는다. 간격이 음수이면 뒤에서 앞으로 간다. 구분자 문자열의 메서드로 리스트를 잇는다.'],
+    explanation:
+      '슬라이싱의 세 번째 값은 간격이다. 간격이 2이면 0, 2, 4, 6번 글자인 abcd를 뽑고, -1이면 끝에서부터 거꾸로 dcba를 만든다. join은 구분자 문자열의 메서드이며 리스트의 문자열 사이에 구분자를 넣어 하나로 잇는다.',
+    traceSteps: [
+      { line: 3, title: '짝수 번째 첨자', state: "letters = 'abcd'" },
+      { line: 4, title: '홀수 번째 첨자', state: "digits = '1234'" },
+      { line: 5, title: '뒤집기', state: "backward = 'dcba'" },
+      { line: 8, title: '붙임표로 연결', state: 'dcba-1234 출력' },
+    ],
+    tags: ['슬라이싱', '문자열', 'join', '코드 빈칸'],
+  },
+  {
+    ...blank,
+    id: 'prog-py-15',
+    subcategory: 'python',
+    title: '컴프리헨션 조건과 정렬 기준의 빈칸',
+    prompt: `점수가 60점 이상인 사람의 이름을 모으고, 점수가 높은 순서로 정렬한다. ${BLANK_PROMPT}`,
+    code: {
+      language: 'python',
+      content: String.raw`scores = [('kim', 72), ('lee', 95), ('park', 58), ('choi', 84)]
+
+passed = [name for name, score in scores ( ㉠ ) score >= 60]
+ranked = sorted(scores, key=( ㉡ ) item: item[( ㉢ )], reverse=( ㉣ ))
+
+print(passed)
+print(ranked[0][0], ranked[-1][0])`,
+    },
+    expectedOutput: "['kim', 'lee', 'choi']\nlee park",
+    answers: ['if, lambda, 1, True', 'if, lambda, 1|-1, True|1'],
+    hints: ['조건 예약어, 이름 없는 함수, 점수의 첨자, 내림차순 여부', '컴프리헨션의 조건은 반복 대상 뒤에 쓴다. sorted는 기본이 오름차순이고, key에는 원소에서 비교할 값을 꺼내는 함수를 넘긴다.'],
+    explanation:
+      '리스트 컴프리헨션에서 걸러 낼 조건은 for절 뒤의 if에 쓴다. lambda item: item[1]은 튜플의 두 번째 값인 점수를 돌려주는 이름 없는 함수이다. reverse=True이면 내림차순이므로 첫 원소는 95점인 lee, 마지막 원소는 58점인 park이다.',
+    traceSteps: [
+      { line: 3, title: '60점 이상만 선택', state: 'park(58)만 빠지고 kim, lee, choi가 남음' },
+      { line: 4, title: '점수의 내림차순 정렬', state: 'lee(95), choi(84), kim(72), park(58)' },
+      { line: 7, title: '처음과 마지막 이름', state: 'lee park 출력' },
+    ],
+    tags: ['lambda', '리스트 컴프리헨션', 'sorted', '코드 빈칸'],
+  },
+  {
+    ...blank,
+    id: 'prog-py-16',
+    subcategory: 'python',
+    difficulty: 3,
+    title: '깊은 복사와 부모 생성자의 빈칸',
+    prompt: `원본의 안쪽 리스트를 바꿔도 board에 영향이 없도록 복사하고, 행마다 1부터 번호를 붙여 합을 출력한다. ${BLANK_PROMPT}`,
+    code: {
+      language: 'python',
+      content: String.raw`import copy
+
+class Board:
+    def __init__(self, rows):
+        self.rows = rows
+
+class NamedBoard(Board):
+    def __init__(self, name, rows):
+        ( ㉠ )().__init__(rows)
+        self.name = name
+
+origin = [[1, 2], [3, 4]]
+board = NamedBoard('A', copy.( ㉡ )(origin))
+origin[0][0] = 9
+
+print(board.name, board.rows[0][0])
+for i, row in ( ㉢ )(board.rows, start=1):
+    print(i, sum(row))`,
+    },
+    expectedOutput: 'A 1\n1 3\n2 7',
+    answers: ['super, deepcopy, enumerate'],
+    hints: ['부모 클래스에 접근하는 함수, 안쪽까지 새로 만드는 복사, 번호와 값을 함께 주는 함수', 'copy 모듈의 두 복사 함수 가운데 안쪽 리스트를 공유하지 않는 쪽을 고른다. ㉢은 start로 시작 번호를 정할 수 있다.'],
+    explanation:
+      'super().__init__(rows)로 부모의 생성자를 호출해야 rows가 저장된다. deepcopy는 안쪽 리스트까지 새로 만들므로 origin[0][0]을 9로 바꿔도 board의 값은 1이다. copy.copy를 쓰면 안쪽 리스트를 공유하여 9가 출력된다. enumerate는 start부터 번호를 붙여 (번호, 값)을 차례로 내준다.',
+    traceSteps: [
+      { line: 13, title: '깊은 복사 후 생성', state: 'board.rows = [[1, 2], [3, 4]], origin과 공유하지 않음' },
+      { line: 9, title: '부모 생성자 호출', state: 'self.rows에 복사본을 저장' },
+      { line: 14, title: '원본 변경', state: 'origin = [[9, 2], [3, 4]], board.rows[0][0] = 1' },
+      { line: 18, title: '행마다 합 출력', state: '1 3, 2 7' },
+    ],
+    tags: ['deepcopy', '깊은 복사', 'super', 'enumerate', '상속', '코드 빈칸'],
   },
 ]
 

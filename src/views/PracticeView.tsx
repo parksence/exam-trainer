@@ -2,6 +2,7 @@ import { Bookmark, Check, ChevronLeft, ChevronRight, Footprints, Lightbulb, Refr
 import { useEffect, useRef, useState } from 'react'
 import { AnswerCompare, AnswerInput, Explanation, QuestionBadges, QuestionSplit } from '../components/question.tsx'
 import type { LineMark } from '../components/CodeBlock.tsx'
+import { Scratchpad } from '../components/Scratchpad.tsx'
 import { TracePractice } from '../components/TracePractice.tsx'
 import { goalText } from '../components/StudyPlanBar.tsx'
 import {
@@ -17,6 +18,7 @@ import {
   type SegmentOption,
   Select,
 } from '../components/ui.tsx'
+import { NCS_BY_ID } from '../data/ncsDomains.ts'
 import { CATEGORIES, CATEGORY_BY_ID, QUESTIONS, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
 import type { ExamStore } from '../hooks/useExamStore.ts'
 import { isShortcut } from '../lib/gestures.ts'
@@ -50,7 +52,8 @@ const isDaily = (f: PracticeFilters) =>
   f.category === 'all' &&
   f.subcategory === 'all' &&
   f.difficulty === 0 &&
-  f.tag === undefined
+  f.tag === undefined &&
+  f.ncsDomain === undefined
 
 const TREND_COUNT = QUESTIONS.filter((q) => hasTag(q, TREND_TAG)).length
 
@@ -242,6 +245,20 @@ export function PracticeView({
             <X size={16} aria-hidden />
           </button>
         )}
+        {filters.ncsDomain !== undefined && (
+          <button
+            type="button"
+            aria-label={`주요항목 필터 ${NCS_BY_ID.get(filters.ncsDomain)?.label} 해제`}
+            onClick={() => rebuild({ ...filters, ncsDomain: undefined })}
+            className={cx(
+              'col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-accent-soft px-3 text-sm font-semibold text-accent',
+              CONTROL_SIZE,
+            )}
+          >
+            주요항목: {NCS_BY_ID.get(filters.ncsDomain)?.label}
+            <X size={16} aria-hidden />
+          </button>
+        )}
       </div>
 
       {isDaily(filters) && (
@@ -360,7 +377,8 @@ function PracticeCard({
   const [before, setBefore] = useState<QuestionProgress>()
   const [mark, setMark] = useState<LineMark>()
   const [tracing, setTracing] = useState(false)
-  const canTrace = varSteps(question).length > 0
+  // 빈칸 문제의 변수 값은 답을 짐작하게 하므로 채점한 뒤에만 추적한다.
+  const canTrace = question.type !== 'code-blank' && varSteps(question).length > 0
   const resultRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
 
@@ -505,6 +523,10 @@ function PracticeCard({
               </ol>
             )}
             {tracing && <TracePractice question={question} beforeSubmit onMarkChange={setMark} />}
+            <Scratchpad
+              storageKey={`practice:${question.id}`}
+              defaultTab={question.code ? 'table' : 'memo'}
+            />
           </>
         ) : (
           <>

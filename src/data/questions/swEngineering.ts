@@ -491,4 +491,94 @@ if (a > 0 AND b > 0) then x = 1
       'Factory Method는 객체 생성을 하위 클래스의 메서드에 맡기고, Abstract Factory는 관련된 객체들의 묶음(제품군)을 만드는 인터페이스를 제공한다. Builder는 복잡한 객체의 생성 과정과 표현을 분리하여 단계별로 조립한다. 나머지 생성 패턴은 원본을 복제하는 Prototype과 인스턴스를 하나만 두는 Singleton이다.',
     tags: ['디자인 패턴', '생성 패턴', 'Factory Method', 'Builder', 'Abstract Factory', '최신기출경향'],
   },
+  {
+    ...common,
+    id: 'sw-22',
+    subcategory: 'sw-design',
+    type: 'short-answer',
+    difficulty: 2,
+    title: 'UI의 유형과 설계 원칙',
+    prompt: `다음 설명에 알맞은 용어를 ㉠~㉣ 순서로 쓰시오. (㉠은 영문 약어, 나머지는 한글)
+
+- ( ㉠ ): 키보드나 마우스 없이 터치, 음성, 몸짓처럼 사람의 자연스러운 동작으로 조작하는 사용자 인터페이스
+- ( ㉡ ): 누구나 쉽게 이해하고 쓸 수 있어야 한다는 UI 설계 원칙
+- ( ㉢ ): 사용자가 이루려는 목적을 정확하고 완벽하게 달성할 수 있어야 한다는 UI 설계 원칙
+- ( ㉣ ): 누구나 쉽게 배우고 익힐 수 있어야 한다는 UI 설계 원칙`,
+    answers: ['NUI, 직관성, 유효성, 학습성', 'NUI|Natural User Interface, 직관성|직관, 유효성|유효, 학습성|학습'],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['N__, ㅈㄱㅅ, ㅇㅎㅅ, ㅎㅅㅅ', '유형은 CLI, GUI, NUI, OUI에서 고른다. 설계 원칙은 네 가지이고, 여기에 나오지 않은 나머지 하나는 유연성이다.'],
+    explanation:
+      'NUI(Natural User Interface)는 터치, 음성, 몸짓으로 조작한다. CLI는 명령어를 글자로 입력하고, GUI는 아이콘과 메뉴를 마우스로 고르며, OUI는 사물의 형태와 움직임 자체가 입력과 출력이 된다. UI 설계의 네 원칙은 직관성(쉽게 이해), 유효성(목적 달성), 학습성(쉽게 습득), 유연성(요구 수용과 오류 방지)이다.',
+    tags: ['UI', '화면 설계', 'NUI'],
+  },
+  {
+    ...common,
+    id: 'sw-23',
+    subcategory: 'sw-design',
+    type: 'short-answer',
+    difficulty: 2,
+    title: '인터페이스 데이터 형식과 연계 기술',
+    prompt: `시스템 사이의 인터페이스를 구현할 때 쓰는 기술이다. ㉠~㉣에 알맞은 용어를 영문 약어로 차례로 쓰시오.
+
+- ( ㉠ ): 중괄호 안에 "이름": 값의 쌍을 적는 가벼운 텍스트 데이터 형식. 자바스크립트의 객체 표기에서 나왔지만 언어에 독립적이다.
+- ( ㉡ ): 사용자가 정의한 태그로 데이터의 의미와 구조를 나타내는 마크업 언어. 여는 태그와 닫는 태그가 짝을 이룬다.
+- ( ㉢ ): 자원을 URI로 나타내고 GET, POST, PUT, DELETE 같은 HTTP 메서드로 조작하는 아키텍처 스타일
+- ( ㉣ ): 응용 계층과 TCP 사이에서 인증서로 서버를 확인하고 전송 구간을 암호화하는 보안 프로토콜. HTTPS가 이 프로토콜을 사용한다.`,
+    answers: [
+      'JSON, XML, REST, TLS',
+      'JSON|제이슨|JavaScript Object Notation, XML|eXtensible Markup Language, REST|RESTful|Representational State Transfer, TLS|SSL|SSL/TLS|Transport Layer Security',
+    ],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['J___, X__, R___, T__', '㉠과 ㉡은 데이터를 표현하는 형식이고 ㉢은 자원을 다루는 방식이다. ㉣의 이전 이름은 SSL이다.'],
+    explanation:
+      'JSON은 이름과 값의 쌍으로 데이터를 나타내어 XML보다 짧고 읽기 쉽다. XML은 태그를 직접 정의할 수 있어 구조를 엄격하게 표현한다. REST는 자원의 위치는 URI로, 자원에 할 동작은 HTTP 메서드로 나타낸다. 인터페이스로 오가는 데이터는 TLS로 전송 구간을 암호화하며, 네트워크 계층에서 보호할 때는 IPSec을 쓴다.',
+    tags: ['인터페이스 구현', 'JSON', 'XML', 'REST', 'TLS'],
+  },
+  {
+    ...common,
+    id: 'sw-24',
+    subcategory: 'sw-design',
+    type: 'short-answer',
+    difficulty: 2,
+    title: 'DRM 구성 요소와 배포 문서',
+    prompt: `소프트웨어를 패키징하고 배포할 때 쓰는 용어이다. ㉠~㉣에 알맞은 용어를 차례로 쓰시오.
+
+- ( ㉠ ): 콘텐츠를 메타데이터와 함께 배포할 수 있는 단위로 묶고 암호화하는 도구
+- ( ㉡ ): 키 관리, 라이선스 발급, 사용 내역에 따른 정산을 맡는 곳
+- ( ㉢ ): 배포된 콘텐츠의 이용 권한을 사용자의 기기에서 통제하는 프로그램
+- ( ㉣ ): 새 버전에서 추가한 기능, 고친 오류, 알려진 문제를 정리하여 사용자에게 알리는 문서`,
+    answers: [
+      '패키저, 클리어링 하우스, DRM 컨트롤러, 릴리스 노트',
+      '패키저|Packager, 클리어링 하우스|클리어링하우스|Clearing House, DRM 컨트롤러|DRM 콘트롤러|DRM Controller, 릴리스 노트|릴리즈 노트|Release Note|Release Notes',
+    ],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['ㅍㅋㅈ, ㅋㄹㅇㄹ ㅎㅇㅅ, DRM ㅋㅌㄹㄹ, ㄹㄹㅅ ㄴㅌ', '㉠은 묶는 도구, ㉡은 정산하는 기관, ㉢은 통제하는 프로그램이다. ㉣에는 버전, 날짜, 변경 내용, 사용자가 할 일을 적는다.'],
+    explanation:
+      'DRM은 디지털 저작물이 허가된 사용자와 범위에서만 쓰이도록 관리하는 기술이다. 콘텐츠 제공자가 만든 콘텐츠를 패키저가 암호화하여 묶고, 분배자가 유통하며, 클리어링 하우스가 라이선스와 정산을 맡고, 소비자의 기기에서는 DRM 컨트롤러가 이용 권한을 통제한다. 릴리스 노트에는 버전과 날짜, 개요, 변경 내용, 영향, 유의 사항을 적는다.',
+    tags: ['DRM', '패키징', '릴리스 노트'],
+  },
+  {
+    ...common,
+    id: 'sw-25',
+    subcategory: 'sw-design',
+    type: 'short-answer',
+    difficulty: 2,
+    title: '요구공학의 개발 절차',
+    prompt: `요구사항을 개발하는 네 단계의 활동을 진행 순서대로 설명하였다. 각 단계의 이름을 ㉠~㉣ 순서로 쓰시오.
+
+- ( ㉠ ): 인터뷰, 설문, 브레인스토밍, 프로토타이핑으로 이해관계자가 원하는 것을 찾아 모은다.
+- ( ㉡ ): 모은 내용의 충돌과 중복, 누락을 찾아 해결하고 개발 범위를 정한다.
+- ( ㉢ ): 정리한 내용을 자연어나 정형 기법으로 작성하여 문서로 남긴다.
+- ( ㉣ ): 작성한 문서가 정확하고 완전한지 동료 검토, 워크스루, 인스펙션으로 검사한다.`,
+    answers: ['도출, 분석, 명세, 확인', '도출|추출|수집|elicitation, 분석|analysis, 명세|specification, 확인|검증|validation'],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['ㄷㅊ, ㅂㅅ, ㅁㅅ, ㅎㅇ', '찾아 모으고, 다듬고, 글로 쓰고, 맞는지 살펴보는 순서이다.'],
+    explanation:
+      '요구사항 개발은 도출, 분석, 명세, 확인의 순서로 진행한다. 도출에서 모은 요구는 분석에서 충돌을 해결하고, 명세에서 요구사항 명세서로 작성한 뒤, 확인에서 검토한다. 시스템이 해야 할 일은 기능 요구사항이고, 성능, 보안, 가용성 같은 품질과 제약은 비기능 요구사항이다.',
+    tags: ['요구공학', '요구사항 분석', '요구사항 명세'],
+  },
 ]

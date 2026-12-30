@@ -21,6 +21,8 @@ export interface MockSession {
   current: number
   /** 문항별로 화면에 띄워 둔 시간(초) */
   timeSpentSec?: Record<string, number>
+  /** 고정 모의고사로 응시 중이면 회차 id (예: set-1) */
+  setId?: string
 }
 
 export function deadlineOf(session: MockSession): number | null {
@@ -90,7 +92,8 @@ export function parseSession(raw: string | null, knownIds?: ReadonlySet<string>)
       s.current! >= 0 &&
       s.current! < s.questionIds.length
     if (!valid) return null
-    const { timeSpentSec, ...session } = s as MockSession
+    const { timeSpentSec, setId, ...rest } = s as MockSession
+    const session: MockSession = typeof setId === 'string' && /^[\w-]+$/.test(setId) ? { ...rest, setId } : rest
     const times = Object.entries(timeSpentSec ?? {}).filter(
       ([, sec]) => typeof sec === 'number' && Number.isFinite(sec) && sec >= 0,
     )
@@ -138,7 +141,31 @@ export function gradeSession(
     questions,
     answers,
   })
-  return { record, progress: next }
+  return {
+    record: session.setId === undefined ? record : { ...record, setId: session.setId },
+    progress: next,
+  }
+}
+
+export interface SetStats {
+  attempts: number
+  best: number
+  passed: boolean
+}
+
+/** 고정 회차마다 응시 횟수와 최고 점수를 모은다. 응시하지 않은 회차는 없다. */
+export function setStats(records: readonly MockExamRecord[]): Map<string, SetStats> {
+  const stats = new Map<string, SetStats>()
+  for (const { setId, score, passed } of records) {
+    if (setId === undefined) continue
+    const s = stats.get(setId) ?? { attempts: 0, best: 0, passed: false }
+    stats.set(setId, {
+      attempts: s.attempts + 1,
+      best: Math.max(s.best, score),
+      passed: s.passed || passed,
+    })
+  }
+  return stats
 }
 
 /** 오답을 자가 정답으로 바꾸거나 되돌리고 점수를 다시 계산한다. 자동 채점 정답은 바꾸지 않는다. */

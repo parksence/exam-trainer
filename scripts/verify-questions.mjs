@@ -7,7 +7,10 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { CHEATSHEETS } from '../src/data/cheatsheets.ts'
 import { FLASHCARDS } from '../src/data/flashcards.ts'
+import { MOCK_SET_COUNTS, MOCK_SETS } from '../src/data/mockSets.ts'
+import { NCS_DOMAINS } from '../src/data/ncsDomains.ts'
 import { CATEGORIES, QUESTIONS } from '../src/data/questions/index.ts'
+import { blankLabels, fillBlanks } from '../src/lib/blanks.ts'
 import { evaluateRubric, gradeAnswer, parseKeywordGroups } from '../src/lib/grading.ts'
 import { SUBCATEGORIES_BY_CATEGORY, validateQuestion } from '../src/lib/storage.ts'
 import { TREND_TAG } from '../src/lib/tags.ts'
@@ -101,11 +104,64 @@ async function verifyCode(q) {
   }
 }
 
+// ---------- 1-2. 코드 빈칸 치환 실행 ----------
+
+const MIN_BLANKS = 3
+const blankQuestions = QUESTIONS.filter((q) => q.type === 'code-blank')
+let blankPassed = 0
+let variantCount = 0
+
+/** 대표 정답으로 채운 답안과, 한 칸만 다른 허용 정답으로 바꾼 답안을 모두 만든다. */
+function blankVariants(q) {
+  const first = q.answers[0].split(',').map((a) => a.trim())
+  const variants = new Map([[first.join(), first]])
+  for (const row of q.answers.slice(1)) {
+    row.split(',').forEach((cell, i) => {
+      for (const option of cell.split('|').map((a) => a.trim())) {
+        const variant = first.with(i, option)
+        variants.set(variant.join(), variant)
+      }
+    })
+  }
+  return [...variants.values()]
+}
+
+async function verifyBlanks(q) {
+  const runner = RUNNERS[q.code?.language]
+  if (!runner || q.code.language !== q.subcategory) return fail(q.id, '실행할 수 없는 언어이거나 subcategory와 다릅니다')
+  if (!q.expectedOutput) return fail(q.id, 'expectedOutput이 없습니다')
+  for (const snippet of REQUIRED_SNIPPETS[q.code.language]) {
+    if (!q.code.content.includes(snippet)) fail(q.id, `코드에 "${snippet}"가 없습니다`)
+  }
+  let ok = true
+  for (const [i, answers] of blankVariants(q).entries()) {
+    const source = fillBlanks(q.code.content, answers)
+    const dir = join(root, `${q.id}-${i}`)
+    mkdirSync(dir)
+    try {
+      if (blankLabels(source).length > 0) throw new Error('채우지 못한 빈칸이 있습니다')
+      const stdout = (await runner(dir, `${source}\n`)).replace(/\n$/, '')
+      if (stdout !== q.expectedOutput) {
+        throw new Error(`출력 불일치\n    실제: ${JSON.stringify(stdout)}\n    기대: ${JSON.stringify(q.expectedOutput)}`)
+      }
+      if (!gradeAnswer(answers.join(', '), q).isCorrect) throw new Error('채점에서 오답 처리됩니다')
+      variantCount += 1
+    } catch (error) {
+      ok = false
+      fail(q.id, `빈칸 [${answers.join(' / ')}]: ${error.stderr || error.message}`)
+    }
+  }
+  if (ok) {
+    blankPassed += 1
+    console.log(`  통과 ${q.id}`)
+  }
+}
+
 try {
   // 문제끼리 서로 영향을 주지 않으므로 몇 개씩 동시에 실행한다.
-  const pending = [...codeQuestions]
+  const pending = [...codeQuestions.map((q) => () => verifyCode(q)), ...blankQuestions.map((q) => () => verifyBlanks(q))]
   const worker = async () => {
-    while (pending.length > 0) await verifyCode(pending.shift())
+    while (pending.length > 0) await pending.shift()()
   }
   await Promise.all(Array.from({ length: Math.min(4, availableParallelism()) }, worker))
 } finally {
@@ -114,6 +170,8 @@ try {
 for (const [language, count] of Object.entries(MIN_CODE)) {
   const actual = codeQuestions.filter((q) => q.subcategory === language).length
   if (actual < count) fail(language, `코드 문제 수 ${actual}개 (최소 ${count}개)`)
+  const blanks = blankQuestions.filter((q) => q.subcategory === language).length
+  if (blanks < MIN_BLANKS) fail(language, `코드 빈칸 문제 수 ${blanks}개 (최소 ${MIN_BLANKS}개)`)
   const traced = codeQuestions.filter((q) => q.subcategory === language && varSteps(q).length > 0).length
   if (traced < MIN_TRACED) fail(language, `직접 추적할 수 있는 문제가 ${traced}개입니다 (최소 ${MIN_TRACED}개)`)
 }
@@ -160,10 +218,10 @@ for (const q of calculationQuestions) {
 // ---------- 3. 스키마와 글쓰기 규칙 ----------
 
 const MIN_PER_CATEGORY = {
-  programming: 39,
+  programming: 48,
   'sql-db': 25,
   'network-security': 20,
-  'sw-engineering': 21,
+  'sw-engineering': 25,
 }
 const MIN_ESSAYS = 6
 const MIN_FLASHCARDS = 76
@@ -234,10 +292,10 @@ for (const q of QUESTIONS) {
   if (q.tags.length === 0) fail(q.id, 'tags가 비어 있습니다')
   if (q.explanation.length < 40) fail(q.id, '해설이 너무 짧습니다')
   if (new Set(q.answers).size !== q.answers.length) fail(q.id, '정답 목록에 중복이 있습니다')
-  if ((q.type === 'code-trace' || q.type === 'calculation') && !(q.traceSteps?.length >= 3)) {
+  if ((q.type === 'code-trace' || q.type === 'code-blank' || q.type === 'calculation') && !(q.traceSteps?.length >= 3)) {
     fail(q.id, 'traceSteps가 3단계 이상 필요합니다')
   }
-  if (q.type === 'code-trace') {
+  if (q.type === 'code-trace' || q.type === 'code-blank') {
     const lines = q.code.content.split('\n')
     if (lines.length < 5 || lines.length > 40) fail(q.id, `코드 줄 수가 범위를 벗어났습니다 (${lines.length}줄)`)
     if (lines.some((line) => /\s$/.test(line))) fail(q.id, '코드 줄 끝에 공백이 있습니다')
@@ -255,6 +313,13 @@ for (const q of QUESTIONS) {
   // 힌트가 대표 정답을 그대로 노출하지 않는지 확인한다. 한두 글자 정답은 우연히 겹칠 수 있어 제외한다.
   if (q.answers[0].length > 2 && q.hints.some((h) => h.includes(q.answers[0]))) {
     fail(q.id, '힌트에 정답이 들어 있습니다')
+  }
+  if (q.type === 'code-blank') {
+    for (const answer of q.answers[0].split(',').map((a) => a.trim())) {
+      if (answer.length > 2 && [q.prompt, ...q.hints].some((text) => text.includes(answer))) {
+        fail(q.id, `지문이나 힌트에 빈칸의 정답이 들어 있습니다: ${answer}`)
+      }
+    }
   }
   const alternatives = q.matchMode === 'keyword-all' ? q.answers.slice(0, 1) : q.answers
   for (const answer of alternatives) {
@@ -293,6 +358,47 @@ for (const sheet of CHEATSHEETS) {
   }
 }
 
+// ---------- 4. 고정 모의고사와 주요항목 매핑 ----------
+
+const EXPECTED_SETS = 5
+if (MOCK_SETS.length !== EXPECTED_SETS) fail('고정 모의고사', `${MOCK_SETS.length}세트 (필요 ${EXPECTED_SETS}세트)`)
+const questionById = new Map(QUESTIONS.map((q) => [q.id, q]))
+const usedIn = new Map()
+for (const [i, set] of MOCK_SETS.entries()) {
+  if (set.id !== `set-${i + 1}` || set.round !== i + 1) fail(set.id, '회차 id나 순서가 올바르지 않습니다')
+  if (set.questionIds.length !== 20) fail(set.id, `문항 수 ${set.questionIds.length}개 (필요 20개)`)
+  for (const id of set.questionIds) {
+    if (!questionById.has(id)) fail(set.id, `존재하지 않는 문제: ${id}`)
+    if (usedIn.has(id)) fail(set.id, `${usedIn.get(id)}과 겹치는 문제: ${id}`)
+    usedIn.set(id, set.id)
+  }
+  for (const c of CATEGORIES) {
+    const actual = set.questionIds.filter((id) => questionById.get(id)?.category === c.id).length
+    if (actual !== MOCK_SET_COUNTS[c.id] || actual !== c.examCount) {
+      fail(set.id, `${c.label} ${actual}문항 (필요 ${c.examCount}문항)`)
+    }
+  }
+}
+
+if (NCS_DOMAINS.length !== 12) fail('주요항목', `${NCS_DOMAINS.length}개 (필요 12개)`)
+let mapped = 0
+for (const [label, items, key] of [['문제', QUESTIONS, 'questionIds'], ['카드', FLASHCARDS, 'cardIds']]) {
+  const known = new Set(items.map((item) => item.id))
+  const seen = new Set()
+  for (const domain of NCS_DOMAINS) {
+    if (key === 'questionIds' && domain.questionIds.length === 0) fail(domain.id, '문제가 없습니다')
+    for (const id of domain[key]) {
+      if (!known.has(id)) fail(domain.id, `존재하지 않는 ${label}: ${id}`)
+      if (seen.has(id)) fail(domain.id, `두 번 넣은 ${label}: ${id}`)
+      seen.add(id)
+    }
+  }
+  for (const id of known) {
+    if (seen.has(id)) mapped += 1
+    else fail(id, `주요항목이 정해지지 않은 ${label}입니다`)
+  }
+}
+
 // ---------- 결과 ----------
 
 const total = (language) => codeQuestions.filter((q) => q.subcategory === language).length
@@ -300,7 +406,9 @@ console.log(
   `\n코드 실행: C ${passed.c}/${total('c')}, Java ${passed.java}/${total('java')}, Python ${passed.python}/${total('python')}` +
     ` (합계 ${passed.c + passed.java + passed.python}/${codeQuestions.length})`,
 )
+console.log(`코드 빈칸 치환 실행: ${blankPassed}/${blankQuestions.length} (허용 정답을 포함한 조합 ${variantCount}개)`)
 console.log(`SQL 실행: ${sqlPassed}/${sqlQuestions.length}, SQL 작성: ${writingPassed}/${writingChecks.length}, 계산 재검증: ${calculationPassed}/${calculationQuestions.length}`)
+console.log(`고정 모의고사: ${MOCK_SETS.length}세트 ${usedIn.size}문항, 주요항목 매핑: ${mapped}/${QUESTIONS.length + FLASHCARDS.length}건`)
 console.log(`스키마 검사: 문제 ${QUESTIONS.length}개(약술형 ${essays.length}개, 최신 경향 ${trendCount}개), 플래시카드 ${FLASHCARDS.length}장, 치트시트 ${CHEATSHEETS.length}개`)
 if (errors.length > 0) {
   console.error(`\n오류 ${errors.length}건\n${errors.map((e) => `- ${e}`).join('\n')}`)

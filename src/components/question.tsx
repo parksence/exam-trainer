@@ -1,6 +1,7 @@
 import { Check, X } from 'lucide-react'
 import { type KeyboardEvent, lazy, type ReactNode, type Ref, Suspense, useState } from 'react'
 import { CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
+import { blankLabels, joinBlanks, splitBlanks } from '../lib/blanks.ts'
 import { TYPE_LABELS } from '../lib/format.ts'
 import { evaluateRubric } from '../lib/grading.ts'
 import type { Question } from '../types/exam.ts'
@@ -49,6 +50,12 @@ export function QuestionSplit({
             mark={mark}
           />
         )}
+        {question.expectedOutput && (
+          <div className="rounded-xl bg-sunken px-3 py-2">
+            <h3 className="text-xs font-semibold text-sub">실행 결과</h3>
+            <pre className="mt-0.5 overflow-x-auto font-mono text-sm">{question.expectedOutput}</pre>
+          </div>
+        )}
       </div>
       <div className="min-w-0 space-y-3">{children}</div>
     </div>
@@ -57,6 +64,58 @@ export function QuestionSplit({
 
 export const isMultilineAnswer = (q: Question) =>
   q.type === 'essay' || q.matchMode === 'exact-multiline' || q.answers[0]!.includes('\n')
+
+/** 코드의 빈칸마다 입력 칸을 하나씩 둔다. Enter는 다음 칸으로 가고 마지막 칸에서 제출한다. */
+function BlankInputs({
+  labels,
+  value,
+  onChange,
+  onSubmit,
+  inputRef,
+}: {
+  labels: string[]
+  value: string
+  onChange: (value: string) => void
+  onSubmit: () => void
+  inputRef?: Ref<HTMLInputElement & HTMLTextAreaElement>
+}) {
+  const cells = splitBlanks(value, labels.length)
+  return (
+    <div role="group" aria-label="빈칸 답안" className="grid gap-2 sm:grid-cols-2">
+      {labels.map((label, i) => (
+        <label key={label} className="flex min-w-0 items-center gap-2">
+          <span
+            aria-hidden
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft font-bold text-accent"
+          >
+            {label}
+          </span>
+          <input
+            ref={i === 0 ? inputRef : undefined}
+            type="text"
+            aria-label={`빈칸 ${label} 답안`}
+            enterKeyHint={i === labels.length - 1 ? 'done' : 'next'}
+            autoCapitalize="off"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
+            value={cells[i]}
+            onChange={(e) => onChange(joinBlanks(cells.map((c, j) => (j === i ? e.target.value : c))))}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return
+              e.preventDefault()
+              const group = e.currentTarget.closest('[role=group]')!
+              const next = group.querySelectorAll('input')[i + 1]
+              if (next) next.focus()
+              else onSubmit()
+            }}
+            className={cx(FIELD_CLASS, CONTROL_SIZE, 'font-mono')}
+          />
+        </label>
+      ))}
+    </div>
+  )
+}
 
 export function AnswerInput({
   question,
@@ -71,6 +130,12 @@ export function AnswerInput({
   onSubmit: () => void
   inputRef?: Ref<HTMLInputElement & HTMLTextAreaElement>
 }) {
+  const labels = question.type === 'code-blank' ? blankLabels(question.code?.content) : []
+  if (labels.length > 0) {
+    return (
+      <BlankInputs labels={labels} value={value} onChange={onChange} onSubmit={onSubmit} inputRef={inputRef} />
+    )
+  }
   const essay = question.type === 'essay'
   const multiline = isMultilineAnswer(question)
   const onKeyDown = (e: KeyboardEvent) => {
@@ -127,18 +192,26 @@ export function AnswerCompare({
 }) {
   const box = 'min-w-0 rounded-xl px-3 py-2'
   if (question.type === 'essay') return <EssayCompare question={question} userAnswer={userAnswer} />
+  const labels = question.type === 'code-blank' ? blankLabels(question.code?.content) : []
+  /** 빈칸 문제는 어느 칸의 답인지 기호를 붙여 줄마다 보여 준다. */
+  const show = (answer: string) =>
+    labels.length === 0
+      ? answer
+      : splitBlanks(answer, labels.length)
+          .map((cell, i) => `${labels[i]} ${cell.trim() || '(미응답)'}`)
+          .join('\n')
   return (
     <dl className="grid gap-2 sm:grid-cols-2">
       <div className={cx(box, correct ? 'bg-ok-soft' : 'bg-bad-soft')}>
         <dt className={cx('text-xs font-semibold', correct ? 'text-ok' : 'text-bad')}>내 답</dt>
         <dd className="mt-0.5 font-mono text-sm whitespace-pre-wrap">
-          {userAnswer.trim() === '' ? <span className="text-sub">미응답</span> : userAnswer}
+          {userAnswer.trim() === '' ? <span className="text-sub">미응답</span> : show(userAnswer)}
         </dd>
       </div>
       <div className={cx(box, 'bg-sunken')}>
         <dt className="text-xs font-semibold text-sub">정답</dt>
         <dd className="mt-0.5 font-mono text-sm font-semibold whitespace-pre-wrap">
-          {question.answers[0]}
+          {show(question.answers[0]!)}
         </dd>
       </div>
     </dl>

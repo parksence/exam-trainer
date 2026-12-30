@@ -51,7 +51,7 @@ export function TraceStepper({
   )
 }
 
-function StepReader({
+export function StepReader({
   steps,
   code,
   onMarkChange,

@@ -1,5 +1,6 @@
 import { Eye, EyeOff, Pin, Printer, Search, Shuffle, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { CalcDrill } from '../components/CalcDrill.tsx'
 import { PrintSheets } from '../components/PrintSheets.tsx'
 import {
   Badge,
@@ -53,21 +54,24 @@ function CategorySelect({
 }
 
 export function StudyAidView({ cards, store }: { cards: FlashcardStore; store: ExamStore }) {
-  const [tab, setTab] = useState<'cards' | 'sheets'>('cards')
+  const [tab, setTab] = useState<'cards' | 'sheets' | 'drill'>('cards')
   return (
     <div className="space-y-3">
       <h1 className="sr-only">암기·요약</h1>
       <Segmented
         label="학습 자료"
-        className="print-hide md:max-w-sm"
+        className="print-hide md:max-w-md"
         value={tab}
         onChange={setTab}
         options={[
           { value: 'cards', label: `암기 카드 (${FLASHCARDS.length})` },
-          { value: 'sheets', label: `직전 치트시트 (${CHEATSHEETS.length})` },
+          { value: 'sheets', label: `치트시트 (${CHEATSHEETS.length})` },
+          { value: 'drill', label: '계산 드릴' },
         ]}
       />
-      {tab === 'cards' ? <FlashcardDeck store={cards} /> : <CheatsheetList store={store} />}
+      {tab === 'cards' && <FlashcardDeck store={cards} />}
+      {tab === 'sheets' && <CheatsheetList store={store} />}
+      {tab === 'drill' && <CalcDrill />}
     </div>
   )
 }

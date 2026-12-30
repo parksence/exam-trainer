@@ -61,6 +61,7 @@ export function QuestionEditor({
     if (errors.length > 0) errorRef.current?.focus()
   }, [errors])
 
+  const blank = form.type === 'code-blank'
   const patch = (change: Partial<QuestionForm>) => setForm((f) => ({ ...f, ...change }))
   const patchTrace = (index: number, change: Partial<TraceRow>) =>
     patch({ trace: form.trace.map((row, i) => (i === index ? { ...row, ...change } : row)) })
@@ -136,7 +137,12 @@ export function QuestionEditor({
               onChange={(e) => {
                 const type = e.target.value as QuestionForm['type']
                 // 약술형은 필수 키워드로만 채점한다.
-                patch(type === 'essay' ? { type, matchMode: 'keyword-all', ordered: false } : { type })
+                // 코드 빈칸은 칸의 순서대로 채점한다.
+                patch(
+                  type === 'essay' || type === 'code-blank'
+                    ? { type, matchMode: 'keyword-all', ordered: type === 'code-blank' }
+                    : { type },
+                )
               }}
             >
               {entries(TYPE_LABELS)}
@@ -186,7 +192,10 @@ export function QuestionEditor({
             </Select>
           </Field>
           {form.codeLanguage && (
-            <Field label="코드">
+            <Field
+              label="코드"
+              help={blank ? '빈칸은 ( ㉠ ), ( ㉡ )처럼 괄호와 기호로 표시합니다.' : undefined}
+            >
               <textarea
                 rows={8}
                 wrap="off"
@@ -200,19 +209,31 @@ export function QuestionEditor({
           )}
         </div>
 
+        {blank && (
+          <Field label="실행 결과 (선택)" help="빈칸을 바르게 채웠을 때의 출력. 문제에 함께 보여 줍니다.">
+            <textarea
+              rows={2}
+              spellCheck={false}
+              className={cx(TEXTAREA, 'font-mono')}
+              value={form.expectedOutput}
+              onChange={(e) => patch({ expectedOutput: e.target.value })}
+            />
+          </Field>
+        )}
+
         <div className="grid gap-3 md:grid-cols-2">
           <div className="space-y-2">
             <Field label="채점 방식">
               <Select
                 label="채점 방식"
                 value={form.matchMode}
-                disabled={form.type === 'essay'}
+                disabled={form.type === 'essay' || blank}
                 onChange={(e) => patch({ matchMode: e.target.value as QuestionForm['matchMode'] })}
               >
                 {entries(MATCH_MODE_LABELS)}
               </Select>
             </Field>
-            {form.matchMode === 'keyword-all' && form.type !== 'essay' && (
+            {form.matchMode === 'keyword-all' && form.type !== 'essay' && !blank && (
               <label className="flex min-h-11 items-center gap-2 text-sm md:min-h-9">
                 <input
                   type="checkbox"
@@ -232,7 +253,9 @@ export function QuestionEditor({
             help={
               form.type === 'essay'
                 ? '채점 뒤에 보여 줄 2~3문장'
-                : form.matchMode === 'keyword-all'
+                : blank
+                  ? '㉠부터 순서대로 쉼표로 구분'
+                  : form.matchMode === 'keyword-all'
                   ? '필요한 키워드를 쉼표로 구분'
                   : undefined
             }
@@ -252,6 +275,8 @@ export function QuestionEditor({
                 ? '첫 줄에 쉼표로 구분. 동의어는 갱신|수정, 중복 처럼 구분'
                 : form.matchMode === 'exact-multiline'
                 ? '정답이 여러 개면 --- 만 쓴 줄로 구분'
+                : blank
+                  ? '빈칸 수만큼 쉼표로 구분. 같은 칸의 다른 답은 *a|a[0] 처럼 구분'
                 : form.matchMode === 'keyword-all'
                   ? '한 줄에 하나씩. 동의어는 스텁|stub, 드라이버|driver 처럼 구분'
                   : '한 줄에 하나씩'

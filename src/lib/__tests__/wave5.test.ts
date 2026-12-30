@@ -26,7 +26,7 @@ describe('시험일 프리셋', () => {
 
 describe('문제 은행 보강', () => {
   it('영역별 수와 최신 경향 문제 수가 맞는다', () => {
-    expect(countBy(QUESTIONS)).toEqual([39, 25, 20, 21])
+    expect(countBy(QUESTIONS)).toEqual([48, 25, 20, 25])
     expect(countBy(trend)).toEqual([6, 5, 4, 3])
     expect(FLASHCARDS).toHaveLength(76)
     expect(CHEATSHEETS).toHaveLength(10)

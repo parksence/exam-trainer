@@ -1,15 +1,16 @@
-import { AlertCircle, ChevronRight, RotateCcw, Target, Timer } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { AlertCircle, ChevronDown, ChevronRight, RotateCcw, Target, Timer } from 'lucide-react'
+import { type ReactNode, useId, useState } from 'react'
 import { CategoryIcon } from '../components/category.tsx'
 import { StudyPlanBar } from '../components/StudyPlanBar.tsx'
 import { Badge, Button, cx, Panel, ProgressBar } from '../components/ui.tsx'
 import { CATEGORIES, CATEGORY_BY_ID } from '../data/questions/index.ts'
 import type { ExamStore } from '../hooks/useExamStore.ts'
-import { formatDateTime, formatDuration } from '../lib/format.ts'
+import { examSetLabel, formatDateTime, formatDuration } from '../lib/format.ts'
+import { analyzeNcsCoverage, type NcsLevel } from '../lib/ncs.ts'
 import { buildPracticeList, DEFAULT_FILTERS, type PracticeFilters } from '../lib/practice.ts'
 import { buildDailySession, buildReviewQueue, PASS_SCORE, type ScoreEstimate } from '../lib/srs.ts'
 import { analyzeWeakTags } from '../lib/tags.ts'
-import type { CategoryId } from '../types/exam.ts'
+import type { CategoryId, ProgressMap } from '../types/exam.ts'
 
 function QuickAction({
   icon,
@@ -69,6 +70,90 @@ function Stat({ label, value }: { label: string; value: string }) {
         {value}
       </dd>
     </div>
+  )
+}
+
+const LEVEL_BADGE: Record<NcsLevel, { tone: 'neutral' | 'ok' | 'warn' | 'bad'; label: string }> = {
+  none: { tone: 'neutral', label: '미학습' },
+  weak: { tone: 'bad', label: '보완 필요' },
+  fair: { tone: 'warn', label: '익히는 중' },
+  good: { tone: 'ok', label: '숙련' },
+}
+
+/** 출제기준의 주요항목마다 얼마나 풀었는지 보여 주고, 누르면 그 항목의 문제만 푼다. */
+function NcsCoveragePanel({
+  progress,
+  onSelect,
+}: {
+  progress: ProgressMap
+  onSelect: (domainId: string) => void
+}) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const items = analyzeNcsCoverage(progress)
+  const untouched = items.filter((d) => d.level === 'none').length
+  return (
+    <section>
+      <Panel className="p-0! md:p-0!">
+        <h2>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={id}
+            onClick={() => setOpen(!open)}
+            className="flex min-h-14 w-full items-center gap-2 rounded-2xl px-4 py-2 text-left transition-colors hover:bg-sunken/60"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-bold">실기 12개 주요항목 커버리지</span>
+              <span className="block text-xs font-medium text-muted tabular-nums">
+                {untouched === 0 ? '모든 항목을 한 문제 이상 풀었습니다' : `아직 풀지 않은 항목 ${untouched}개`}
+              </span>
+            </span>
+            <ChevronDown
+              size={18}
+              aria-hidden
+              className={cx('shrink-0 text-muted transition-transform', open && 'rotate-180')}
+            />
+          </button>
+        </h2>
+        {open && (
+          <ol id={id} className="grid gap-2 border-t p-2.5 sm:grid-cols-2">
+            {items.map(({ domain, attempted, total, rate, level }, i) => (
+              <li key={domain.id}>
+                <button
+                  type="button"
+                  onClick={() => onSelect(domain.id)}
+                  className={cx(
+                    'h-full w-full rounded-xl border px-3 py-2.5 text-left transition-colors hover:bg-sunken',
+                    level === 'none' && 'border-dashed border-warn-fill/70 bg-warn-soft/40',
+                  )}
+                >
+                  <span className="flex items-start justify-between gap-2">
+                    <span className="min-w-0 text-sm font-bold">
+                      {i + 1}. {domain.label}
+                    </span>
+                    <Badge tone={LEVEL_BADGE[level].tone}>
+                      {LEVEL_BADGE[level].label}
+                      {level !== 'none' && ` ${Math.round(rate * 100)}%`}
+                    </Badge>
+                  </span>
+                  <span className="mt-0.5 block text-xs text-muted">{domain.summary}</span>
+                  <span className="mt-2 block">
+                    <ProgressBar value={(attempted / total) * 100} label={`${domain.label} 풀이 진행률`} />
+                  </span>
+                  <span className="mt-1.5 flex justify-between gap-2 text-xs text-muted tabular-nums">
+                    <span>
+                      풀이 {attempted} / {total}
+                    </span>
+                    {domain.cardIds.length > 0 && <span>암기 카드 {domain.cardIds.length}장</span>}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+      </Panel>
+    </section>
   )
 }
 
@@ -175,7 +260,7 @@ export function DashboardView({
           tint="bg-violet-soft text-violet"
           icon={<Timer size={20} aria-hidden />}
           title="20문항 실전 모의고사"
-          detail={examInProgress ? '진행 중인 시험 이어 풀기' : '표준 또는 최신 경향 비중'}
+          detail={examInProgress ? '진행 중인 시험 이어 풀기' : '고정 5회분과 랜덤 출제'}
           onClick={() => onOpenMock()}
         />
         <QuickAction
@@ -227,6 +312,11 @@ export function DashboardView({
           })}
         </div>
       </section>
+
+      <NcsCoveragePanel
+        progress={progress}
+        onSelect={(ncsDomain) => onPractice({ ...DEFAULT_FILTERS, mode: 'all', ncsDomain })}
+      />
 
       {attempted && (
         <section>
@@ -300,6 +390,7 @@ export function MockHistory({
           >
             <span className="w-12 text-base font-bold tracking-tight tabular-nums">{r.score}점</span>
             <Badge tone={r.passed ? 'ok' : 'bad'}>{r.passed ? '합격' : '불합격'}</Badge>
+            {r.setId && <Badge tone="accent">{examSetLabel(r.setId)}</Badge>}
             <span className="text-muted tabular-nums">{formatDateTime(r.completedAt)}</span>
             <span className="text-muted">{formatDuration(r.durationSec)}</span>
             <span className="flex w-full flex-wrap gap-x-3 text-xs text-muted tabular-nums lg:ml-auto lg:w-auto">

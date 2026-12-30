@@ -1,5 +1,6 @@
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { splitCodeBlanks } from '../lib/blanks.ts'
 import { highlight, type TokenType } from '../lib/highlight.ts'
 import type { CodeLanguage } from '../types/exam.ts'
 import { cx } from './ui.tsx'
@@ -129,7 +130,18 @@ export function CodeBlock({
                     ? ' '
                     : tokens.map((t, k) => (
                         <span key={k} className={TOKEN_CLASS[t.type]}>
-                          {t.text}
+                          {splitCodeBlanks(t.text).map((part, j) =>
+                            part.blank ? (
+                              <mark
+                                key={j}
+                                className="mx-0.5 rounded-md bg-accent-soft px-1.5 font-sans font-bold text-accent not-italic inset-ring inset-ring-accent-fill/50"
+                              >
+                                {part.text}
+                              </mark>
+                            ) : (
+                              part.text
+                            ),
+                          )}
                         </span>
                       ))}
                 </span>

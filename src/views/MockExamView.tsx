@@ -8,13 +8,15 @@ import {
   QuestionReview,
   QuestionSplit,
 } from '../components/question.tsx'
+import { Scratchpad } from '../components/Scratchpad.tsx'
 import { Badge, Button, ConfirmDialog, cx, Panel, Segmented } from '../components/ui.tsx'
+import { MOCK_SETS } from '../data/mockSets.ts'
 import { CATEGORIES } from '../data/questions/index.ts'
 import type { ExamStore } from '../hooks/useExamStore.ts'
 import type { MockSessionStore } from '../hooks/useMockSession.ts'
-import { formatClock, formatDateTime, formatDuration } from '../lib/format.ts'
-import { deadlineOf, elapsedTick, isAnswered, type MockSession } from '../lib/mock.ts'
-import { EXAM_PRESETS, EXAM_TOTAL, type ExamPreset, PASS_SCORE, recentExamQuestionIds } from '../lib/srs.ts'
+import { examSetLabel, formatClock, formatDateTime, formatDuration } from '../lib/format.ts'
+import { deadlineOf, elapsedTick, isAnswered, type MockSession, setStats } from '../lib/mock.ts'
+import { EXAM_PRESETS, EXAM_TOTAL, type ExamPreset, generateMockExam, PASS_SCORE, recentExamQuestionIds } from '../lib/srs.ts'
 import type { MockExamRecord } from '../types/exam.ts'
 import { MockHistory } from './DashboardView.tsx'
 
@@ -80,13 +82,76 @@ function ExamStart({
   const [includeCustom, setIncludeCustom] = useState(false)
   const customCount = store.state.customQuestions.length
   const records = [...store.state.mockExams].reverse()
+  const stats = setStats(store.state.mockExams)
+  const limitSec = limit === 'none' ? null : Number(limit) * 60
+  const startRandom = () => {
+    const pool = includeCustom ? store.questions : store.questions.filter((q) => q.source === 'builtin')
+    const recentQuestionIds = recentExamQuestionIds(store.state.mockExams)
+    onStart(
+      limitSec,
+      generateMockExam(pool, { recentQuestionIds, counts }).map((q) => q.id),
+    )
+  }
   return (
     <div className="space-y-4">
       <Panel>
         <h1 className="text-lg font-bold">20문항 실전 모의고사</h1>
         <p className="mt-1 text-sm text-sub">
-          고른 출제 비중으로 {EXAM_TOTAL}문항을 뽑습니다. 문항당 5점이고 {PASS_SCORE}점 이상이면
-          합격입니다.
+          {EXAM_TOTAL}문항이 나오고 문항당 5점입니다. {PASS_SCORE}점 이상이면 합격입니다. 시간 제한을
+          고른 뒤 고정 회차나 랜덤 출제로 시작하세요.
+        </p>
+        <Segmented
+          label="시간 제한"
+          className="mt-3 sm:max-w-sm"
+          options={LIMITS}
+          value={limit}
+          onChange={setLimit}
+        />
+        <p className="mt-2 text-xs text-muted">
+          답안은 자동으로 저장됩니다. 다른 화면으로 가거나 창을 닫아도 시간은 계속 흐릅니다.
+        </p>
+      </Panel>
+
+      <section>
+        <h2 className="px-1 text-[15px] font-bold">회차별 고정 모의고사 (1~5회)</h2>
+        <p className="mb-2 px-1 text-xs text-muted">
+          회차마다 문항이 정해져 있고 서로 겹치지 않습니다. 출제 비중은 모두 8:3:4:5입니다.
+        </p>
+        <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {MOCK_SETS.map((set) => {
+            const s = stats.get(set.id)
+            return (
+              <li
+                key={set.id}
+                className="flex items-center gap-3 rounded-2xl border bg-surface p-3.5 shadow-card"
+              >
+                <div className="min-w-0 flex-1">
+                  <h3 className="flex flex-wrap items-center gap-1.5 text-[15px] font-bold">
+                    고정 {set.round}회
+                    {s && <Badge tone={s.passed ? 'ok' : 'bad'}>{s.passed ? '합격' : '불합격'}</Badge>}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted tabular-nums">
+                    {s ? `최고 ${s.best}점 · ${s.attempts}회 응시` : '아직 응시하지 않음'}
+                  </p>
+                </div>
+                <Button
+                  variant={s ? 'secondary' : 'primary'}
+                  aria-label={`고정 ${set.round}회 ${s ? '재응시' : '시작'}`}
+                  className="shrink-0"
+                  onClick={() => onStart(limitSec, set.questionIds, set.id)}
+                >
+                  {s ? '재응시' : '시작'}
+                </Button>
+              </li>
+            )
+          })}
+        </ol>
+      </section>
+
+      <Panel>
+        <h2 className="text-[15px] font-bold">랜덤 모의고사</h2>
+        <p className="mt-0.5 text-xs text-muted">
+          고른 출제 비중으로 매번 새로 뽑습니다. 최근 두 번의 시험에 나온 문제는 되도록 뺍니다.
         </p>
         <Segmented
           label="출제 비중"
@@ -107,23 +172,6 @@ function ExamStart({
             </li>
           ))}
         </ul>
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Segmented label="시간 제한" options={LIMITS} value={limit} onChange={setLimit} />
-          <Button
-            variant="primary"
-            className="sm:px-6"
-            onClick={() =>
-              onStart(
-                limit === 'none' ? null : Number(limit) * 60,
-                includeCustom ? store.questions : store.questions.filter((q) => q.source === 'builtin'),
-                recentExamQuestionIds(store.state.mockExams),
-                counts,
-              )
-            }
-          >
-            시험 시작
-          </Button>
-        </div>
         {customCount > 0 && (
           <label className="mt-1 flex min-h-11 items-center gap-2 text-sm md:min-h-9">
             <input
@@ -136,10 +184,11 @@ function ExamStart({
             <span className="text-xs text-muted">{customCount}개를 출제 후보에 넣습니다</span>
           </label>
         )}
-        <p className="mt-2 text-xs text-muted">
-          최근 두 번의 시험에 나온 문제는 되도록 빼고 뽑습니다. 답안은 자동으로 저장됩니다. 다른 화면으로 가거나 창을 닫아도 시간은 계속 흐릅니다.
-        </p>
+        <Button variant="primary" className="mt-3 w-full sm:w-auto sm:px-6" onClick={startRandom}>
+          랜덤 시험 시작
+        </Button>
       </Panel>
+
       <section>
         <h2 className="mb-2 px-1 text-[15px] font-bold">응시 기록</h2>
         {records.length === 0 ? (
@@ -304,6 +353,7 @@ function ExamRunner({
             <h2 className="text-lg leading-snug font-bold tabular-nums">
               문제 {current + 1} / {total}
             </h2>
+            {session.setId && <Badge tone="accent">{examSetLabel(session.setId)}</Badge>}
             <Badge>{Math.round(1000 / total) / 10}점</Badge>
           </div>
           <Button
@@ -343,6 +393,10 @@ function ExamRunner({
               </Button>
             )}
           </div>
+          <Scratchpad
+            storageKey={`${session.id}:${id}`}
+            defaultTab={question.code ? 'table' : 'memo'}
+          />
         </QuestionSplit>
       </Panel>
 
@@ -403,7 +457,7 @@ function ExamResult({
       <Panel>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-[13px] font-medium tracking-normal text-sub">모의고사 결과 · {formatDateTime(record.completedAt)}</h1>
+            <h1 className="text-[13px] font-medium tracking-normal text-sub">모의고사 결과{record.setId && ` · ${examSetLabel(record.setId)}`} · {formatDateTime(record.completedAt)}</h1>
             <p className="flex items-center gap-2" aria-live="polite">
               <span className="text-4xl leading-tight font-extrabold tracking-tight tabular-nums">{record.score}점</span>
               <Badge tone={record.passed ? 'ok' : 'bad'}>{record.passed ? '합격' : '불합격'}</Badge>

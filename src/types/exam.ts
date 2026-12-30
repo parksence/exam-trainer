@@ -13,7 +13,13 @@ export type Subcategory =
   | 'os-algo'
   | 'sw-design'
 
-export type QuestionType = 'code-trace' | 'sql-output' | 'calculation' | 'short-answer' | 'essay'
+export type QuestionType =
+  | 'code-trace'
+  | 'code-blank'
+  | 'sql-output'
+  | 'calculation'
+  | 'short-answer'
+  | 'essay'
 
 export type CodeLanguage = 'c' | 'java' | 'python' | 'sql'
 
@@ -45,8 +51,11 @@ export interface Question {
   title: string
   prompt: string
   code?: { language: CodeLanguage; content: string }
+  /** code-blank 전용. 빈칸을 바르게 채웠을 때의 실행 결과. 화면에 보여 주고 검증에도 쓴다 */
+  expectedOutput?: string
   /**
    * answers[0]이 대표 정답, 나머지는 허용하는 동의어와 표기 변형.
+   * code-blank는 빈칸 순서대로 쉼표로 구분하고, answers[1]부터 `*a|a[0]`처럼 칸별 다른 답을 적는다.
    * essay는 answers[0]이 모범 답안이고 answers[1]이 필수 키워드 목록(keyword-all 형식)이다
    */
   answers: string[]
@@ -123,6 +132,8 @@ export interface MockExamRecord {
   passed: boolean
   categoryScores: Record<CategoryId, { correct: number; total: number }>
   answers: MockExamAnswer[]
+  /** 고정 모의고사로 응시했으면 회차 id (예: set-1) */
+  setId?: string
 }
 
 export interface CategoryMeta {

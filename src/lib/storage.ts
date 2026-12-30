@@ -9,6 +9,7 @@ import type {
   StudyPlan,
   Subcategory,
 } from '../types/exam.ts'
+import { blankLabels } from './blanks.ts'
 import { CARD_STATUSES, migrateLegacyCards } from './flashcards.ts'
 import { parseLocalDate } from './studyPlan.ts'
 
@@ -59,7 +60,7 @@ export const SUBCATEGORIES_BY_CATEGORY: Record<CategoryId, readonly Subcategory[
   'sw-engineering': ['design-pattern', 'testing', 'os-algo', 'sw-design'],
 }
 const CATEGORY_IDS = Object.keys(SUBCATEGORIES_BY_CATEGORY) as CategoryId[]
-const TYPES = ['code-trace', 'sql-output', 'calculation', 'short-answer', 'essay']
+const TYPES = ['code-trace', 'code-blank', 'sql-output', 'calculation', 'short-answer', 'essay']
 const MATCH_MODES = ['exact-multiline', 'case-insensitive', 'normalized-text', 'keyword-all']
 const LANGUAGES = ['c', 'java', 'python', 'sql']
 const RESULTS = ['correct', 'wrong', 'self-correct']
@@ -130,6 +131,22 @@ export function validateQuestion(value: unknown): string[] {
     }
   }
   if (q.type === 'code-trace') check(q.code !== undefined, 'code-trace 문제에는 code가 필요합니다')
+
+  if (q.type === 'code-blank') {
+    const blanks = isObj(q.code) && typeof q.code.content === 'string' ? blankLabels(q.code.content).length : 0
+    check(blanks > 0, 'code-blank 문제의 code에는 ( ㉠ ) 형식의 빈칸이 필요합니다')
+    check(q.matchMode === 'keyword-all', 'code-blank 문제의 matchMode는 keyword-all이어야 합니다')
+    check(
+      blanks === 0 ||
+        (Array.isArray(q.answers) &&
+          q.answers.every((a) => typeof a === 'string' && a.split(',').length === blanks)),
+      'code-blank 문제의 정답 수가 빈칸 수와 다릅니다',
+    )
+  }
+  check(
+    q.expectedOutput === undefined || isText(q.expectedOutput),
+    'expectedOutput은 비어 있지 않은 문자열이어야 합니다',
+  )
 
   if (q.traceSteps !== undefined) {
     if (!Array.isArray(q.traceSteps)) {
@@ -215,6 +232,7 @@ function validateMockExam(value: unknown): string[] {
         (a.timeSpentSec === undefined || isCount(a.timeSpentSec)),
     )
   if (!answersOk) errors.push('answers 형식이 올바르지 않습니다')
+  if (m.setId !== undefined && !isId(m.setId)) errors.push('setId 형식이 올바르지 않습니다')
   return errors
 }
 

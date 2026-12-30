@@ -2,6 +2,7 @@ import type { MatchMode, QuestionType } from '../types/exam.ts'
 
 export const TYPE_LABELS: Record<QuestionType, string> = {
   'code-trace': '코드 실행 결과',
+  'code-blank': '코드 빈칸',
   'sql-output': 'SQL 실행 결과',
   calculation: '계산',
   'short-answer': '단답',
@@ -14,6 +15,9 @@ export const MATCH_MODE_LABELS: Record<MatchMode, string> = {
   'case-insensitive': '대소문자만 무시',
   'keyword-all': '모든 키워드 포함',
 }
+
+/** 고정 모의고사의 회차 이름. */
+export const examSetLabel = (setId: string): string => `고정 ${setId.replace(/^set-/, '')}회`
 
 export function formatDuration(totalSec: number): string {
   const h = Math.floor(totalSec / 3600)

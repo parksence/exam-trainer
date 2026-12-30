@@ -27,6 +27,8 @@ export interface QuestionForm {
   prompt: string
   codeLanguage: CodeLanguage | ''
   codeContent: string
+  /** 코드 빈칸 문제에서 보여 줄 실행 결과 */
+  expectedOutput: string
   answer: string
   extraAnswers: string
   /** 약술형의 필수 키워드를 화면에 보여 줄 이름 */
@@ -49,6 +51,7 @@ export const EMPTY_FORM: QuestionForm = {
   prompt: '',
   codeLanguage: '',
   codeContent: '',
+  expectedOutput: '',
   answer: '',
   extraAnswers: '',
   rubricLabels: '',
@@ -97,6 +100,7 @@ export function toForm(q: Question): QuestionForm {
     prompt: q.prompt,
     codeLanguage: q.code?.language ?? '',
     codeContent: q.code?.content ?? '',
+    expectedOutput: q.expectedOutput ?? '',
     answer: q.answers[0] ?? '',
     extraAnswers: q.answers.slice(1).join(separatorOf(q.matchMode)),
     rubricLabels: (q.rubricKeywords ?? []).join(', '),
@@ -132,6 +136,10 @@ export function toDraft(form: QuestionForm): CustomQuestionDraft {
     code: form.codeLanguage
       ? { language: form.codeLanguage, content: form.codeContent.replace(/\s+$/, '') }
       : undefined,
+    expectedOutput:
+      form.type === 'code-blank' && form.expectedOutput.trim() !== ''
+        ? form.expectedOutput.replace(/\s+$/, '')
+        : undefined,
     answers: [form.answer, ...extras],
     rubricKeywords:
       form.type === 'essay' && splitCommas(form.rubricLabels).length > 0
@@ -168,6 +176,8 @@ const FIELD_NAMES: Record<string, string> = {
 }
 
 function humanize(message: string): string {
+  if (message.startsWith('code-blank 문제의 code')) return '코드에 ( ㉠ ), ( ㉡ )처럼 빈칸을 표시하세요'
+  if (message.startsWith('code-blank 문제의 정답')) return '대표 정답과 추가 허용 정답은 빈칸 수만큼 쉼표로 구분해 쓰세요'
   const vars = /^traceSteps\[(\d+)\]\.vars/.exec(message)
   if (vars) return `트레이스 ${Number(vars[1]) + 1}단계: 변수 값은 i = 1; sum = 3 형식으로 쓰세요`
   const step = /^traceSteps\[(\d+)\]/.exec(message)

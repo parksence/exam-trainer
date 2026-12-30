@@ -1,4 +1,5 @@
 import type { Question } from '../types/exam.ts'
+import { normalizeCode, splitBlanks } from './blanks.ts'
 
 export type GradeHint =
   | 'empty'
@@ -168,6 +169,33 @@ function gradeKeywords(userAnswer: string, question: Gradable): GradeResult {
   return nearMissOrWrong(userAnswer, near)
 }
 
+/**
+ * 코드 빈칸은 칸의 위치대로 비교한다. 답이 ->나 * 같은 기호일 수 있고 코드는 대소문자를 구분하므로,
+ * 답안 전체에서 키워드를 찾는 방식은 쓰지 않는다.
+ */
+function gradeCodeBlanks(userAnswer: string, question: Gradable): GradeResult {
+  const accepted = question.answers.map((answer) => answer.split(',').map((cell) => cell.split('|').map(normalizeCode)))
+  const count = accepted[0]!.length
+  // 칸을 나누지 않고 한 줄로 쓴 답은 기호를 떼고 띄어쓰기로도 나눠 본다.
+  const plain = userAnswer.replace(/\(?[㉠-㉭]\)?\s*[:=]?/g, ' ').trim()
+  const words = plain.split(/\s+/)
+  const cells =
+    !userAnswer.includes(',') && words.length === count ? words : splitBlanks(plain, count)
+  const user = cells.map(normalizeCode)
+  const matches = (same: (a: string, b: string) => boolean) =>
+    user.filter((cell, i) => cell !== '' && accepted.some((row) => row[i]?.some((a) => same(a, cell)))).length
+
+  const matched = matches((a, b) => a === b)
+  if (matched === count) return correct(question.answers[0]!)
+  const ratio = matched / count
+  if (matches((a, b) => a.toLowerCase() === b.toLowerCase()) === count) {
+    return wrong('letter-case', '대소문자가 다릅니다. 코드는 대소문자를 구분합니다.', 0.9)
+  }
+  return matched > 0
+    ? wrong('missing-keyword', `빈칸 ${count}개 중 ${matched}개만 맞았습니다.`, ratio)
+    : wrong('none', '오답입니다.', 0)
+}
+
 /** 약술형에서 채점 기준이 되는 키워드 목록. 따로 적지 않았으면 모범 답안에서 찾는다. */
 const rubricOf = (question: Pick<Question, 'answers'>): string[][] =>
   parseKeywordGroups(question.answers[1] ?? question.answers[0] ?? '')
@@ -243,6 +271,7 @@ function gradeMultiline(userAnswer: string, answers: string[]): GradeResult {
 export function gradeAnswer(userAnswer: string, question: Gradable): GradeResult {
   if (userAnswer.trim() === '') return wrong('empty', '답을 입력하세요.', 0)
   if (question.type === 'essay') return gradeEssay(userAnswer, question)
+  if (question.type === 'code-blank') return gradeCodeBlanks(userAnswer, question)
 
   switch (question.matchMode) {
     case 'exact-multiline':

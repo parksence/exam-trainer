@@ -1,3 +1,4 @@
+import { NCS_BY_ID } from '../data/ncsDomains.ts'
 import type { CategoryId } from '../types/exam.ts'
 import { DEFAULT_FILTERS, type PracticeFilters } from './practice.ts'
 import { type StorageLike, SUBCATEGORIES_BY_CATEGORY } from './storage.ts'
@@ -26,7 +27,8 @@ function parseFilters(value: unknown): PracticeFilters {
     (f.category === 'all' || categories.includes(f.category)) &&
     (f.subcategory === 'all' || subcategories.includes(f.subcategory)) &&
     [0, 1, 2, 3].includes(f.difficulty) &&
-    (f.tag === undefined || (typeof f.tag === 'string' && f.tag.trim() !== ''))
+    (f.tag === undefined || (typeof f.tag === 'string' && f.tag.trim() !== '')) &&
+    (f.ncsDomain === undefined || NCS_BY_ID.has(f.ncsDomain))
   return valid
     ? {
         mode: f.mode,
@@ -34,6 +36,7 @@ function parseFilters(value: unknown): PracticeFilters {
         subcategory: f.subcategory,
         difficulty: f.difficulty,
         ...(f.tag === undefined ? {} : { tag: f.tag }),
+        ...(f.ncsDomain === undefined ? {} : { ncsDomain: f.ncsDomain }),
       }
     : DEFAULT_FILTERS
 }

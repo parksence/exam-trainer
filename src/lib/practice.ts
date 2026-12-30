@@ -1,3 +1,4 @@
+import { ncsDomainOf } from '../data/ncsDomains.ts'
 import type { CategoryId, ProgressMap, Question, Subcategory } from '../types/exam.ts'
 import { buildReviewQueue } from './srs.ts'
 import { hasTag } from './tags.ts'
@@ -12,6 +13,8 @@ export interface PracticeFilters {
   difficulty: 0 | 1 | 2 | 3
   /** 이 개념의 문제만 고른다. 대표 태그의 이름을 쓴다 */
   tag?: string
+  /** 이 주요항목(ncs-01~ncs-12)의 문제만 고른다 */
+  ncsDomain?: string
 }
 
 export const DEFAULT_FILTERS: PracticeFilters = {
@@ -32,7 +35,8 @@ export function buildPracticeList(
       (filters.category === 'all' || q.category === filters.category) &&
       (filters.subcategory === 'all' || q.subcategory === filters.subcategory) &&
       (filters.difficulty === 0 || q.difficulty === filters.difficulty) &&
-      (filters.tag === undefined || hasTag(q, filters.tag)),
+      (filters.tag === undefined || hasTag(q, filters.tag)) &&
+      (filters.ncsDomain === undefined || ncsDomainOf(q.id) === filters.ncsDomain),
   )
   switch (filters.mode) {
     case 'srs':
