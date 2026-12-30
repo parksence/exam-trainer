@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>페이지를 찾을 수 없습니다 · 정보처리기사 실기 합격 트레이너</title>
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141922" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'" />
+    <script>
+      try {
+        var t = localStorage.getItem('exam-trainer:theme')
+        if (t === 'dark' || t === 'light') document.documentElement.classList.add(t)
+      } catch (e) {}
+    </script>
+    <style>
+      /* 색은 src/index.css의 토큰과 같다. seo.test.ts가 일치하는지 확인한다. */
+      :root {
+        color-scheme: light;
+        --c-canvas: #f3f5f8;
+        --c-surface: #ffffff;
+        --c-sunken: #f2f4f6;
+        --c-line: rgba(15, 23, 42, 0.06);
+        --c-control: rgba(15, 23, 42, 0.14);
+        --c-ink: #191f28;
+        --c-sub: #4e5968;
+        --c-accent: #1b64da;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not(.light) {
+          color-scheme: dark;
+          --c-canvas: #0b0e14;
+          --c-surface: #141922;
+          --c-sunken: #1c222e;
+          --c-line: rgba(255, 255, 255, 0.07);
+          --c-control: rgba(255, 255, 255, 0.16);
+          --c-ink: #f2f4f8;
+          --c-sub: #b4bdc9;
+          --c-accent: #6aa8ff;
+        }
+      }
+      :root.dark {
+        color-scheme: dark;
+        --c-canvas: #0b0e14;
+        --c-surface: #141922;
+        --c-sunken: #1c222e;
+        --c-line: rgba(255, 255, 255, 0.07);
+        --c-control: rgba(255, 255, 255, 0.16);
+        --c-ink: #f2f4f8;
+        --c-sub: #b4bdc9;
+        --c-accent: #6aa8ff;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      body {
+        display: grid;
+        min-height: 100vh;
+        min-height: 100dvh;
+        padding: 16px;
+        place-items: center;
+        background: var(--c-canvas);
+        color: var(--c-ink);
+        font: 15px/1.65 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo',
+          'Noto Sans KR', 'Malgun Gothic', sans-serif;
+        letter-spacing: -0.01em;
+        word-break: keep-all;
+      }
+      main {
+        width: 100%;
+        max-width: 440px;
+        padding: 32px 24px;
+        border: 1px solid var(--c-line);
+        border-radius: 24px;
+        background: var(--c-surface);
+        text-align: center;
+      }
+      img {
+        border-radius: 12px;
+      }
+      .code {
+        margin-top: 12px;
+        color: var(--c-accent);
+        font-size: 14px;
+        font-weight: 700;
+      }
+      h1 {
+        font-size: 22px;
+        letter-spacing: -0.025em;
+      }
+      .text {
+        margin-top: 6px;
+        color: var(--c-sub);
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        margin-top: 20px;
+      }
+      nav a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 8px 16px;
+        border: 1px solid var(--c-control);
+        border-radius: 12px;
+        color: var(--c-ink);
+        font-size: 14px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      nav a:hover {
+        background: var(--c-sunken);
+      }
+      nav a.main {
+        border-color: transparent;
+        background: #1f6fe5;
+        color: #fff;
+      }
+      nav a.main:hover {
+        background: #1b64da;
+      }
+      a:focus-visible {
+        outline: 2px solid #3182f6;
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/favicon.svg" width="48" height="48" alt="" />
+      <p class="code">404</p>
+      <h1>페이지를 찾을 수 없습니다</h1>
+      <p class="text">주소가 잘못되었거나 없어진 페이지입니다.</p>
+      <nav aria-label="이동">
+        <a class="main" href="/">홈으로 가기</a>
+        <a href="/cheatsheets/">치트시트 보기</a>
+      </nav>
+    </main>
+  </body>
+</html>

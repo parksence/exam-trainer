@@ -28,7 +28,7 @@ async function precache() {
       const response = await fetch(url, { cache: 'reload' })
       const type = response.headers.get('content-type') || ''
       const isPage = url === '/' || url === '/index.html'
-      // 없는 파일도 첫 화면 HTML로 응답하는 서버이므로 형식까지 확인한다.
+      // vite preview처럼 없는 파일에 첫 화면 HTML을 주는 서버도 있어 형식까지 확인한다.
       if (!response.ok || type.includes('text/html') !== isPage) throw new Error('프리캐시 실패: ' + url)
       // 리디렉션된 응답은 페이지 이동에 쓸 수 없어 내용만 다시 담는다.
       await cache.put(
@@ -65,15 +65,17 @@ self.addEventListener('message', (event) => {
 })
 
 async function respond(request, path) {
-  const cache = await caches.open(CACHE)
-  const cached = PRECACHE.includes(path) ? await cache.match(path) : undefined
-  if (cached) return cached
+  // 앱 파일만 캐시에서 주고, 정적 요약집과 404를 포함한 나머지는 서버 응답을 그대로 돌려준다.
+  if (PRECACHE.includes(path)) {
+    const cached = await (await caches.open(CACHE)).match(path)
+    if (cached) return cached
+  }
   try {
     return await fetch(request)
   } catch (error) {
-    const page = request.mode === 'navigate' ? await cache.match('/index.html') : undefined
-    if (page) return page
-    throw error
+    if (request.mode !== 'navigate') throw error
+    // 오프라인에서는 같은 치트시트가 들어 있는 앱으로 보낸다.
+    return Response.redirect(path.startsWith('/cheatsheets') ? '/#study' : '/')
   }
 }
 

@@ -524,6 +524,14 @@ function CheatsheetList({ store }: { store: ExamStore }) {
           ))}
         </div>
       )}
+      <p className="print-hide text-center text-xs text-muted">
+        <a
+          href="/cheatsheets/"
+          className="inline-flex min-h-11 items-center font-semibold text-accent hover:underline"
+        >
+          공유할 수 있는 웹 요약집 보기
+        </a>
+      </p>
     </div>
   )
 }
