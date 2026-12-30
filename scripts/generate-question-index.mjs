@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { QUESTIONS } from '../src/data/questions/index.ts'
 import { CKA } from '../src/data/tracks/cka.ts'
-import { EIP_WRITTEN } from '../src/data/tracks/eipWritten.ts'
+import { EIP_WRITTEN } from '../src/data/tracks/eipWritten/index.ts'
 
 const TYPE_CODES = {
   'code-trace': 't',

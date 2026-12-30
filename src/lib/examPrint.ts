@@ -6,7 +6,7 @@ import type { PracticeFilters, PracticeMode } from './practice.ts'
 import { TREND_TAG } from './tags.ts'
 
 /** 한 번에 인쇄할 수 있는 문항 수 */
-export const MAX_PRINT_QUESTIONS = 40
+export const MAX_PRINT_QUESTIONS = 80
 export const POINTS_PER_QUESTION = 5
 
 /** 시험지로 인쇄할 대상. 없으면 치트시트 등 화면의 기본 인쇄를 쓴다. */

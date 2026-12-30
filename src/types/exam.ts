@@ -34,8 +34,10 @@ export type Subcategory =
   | 'w-db-design'
   | 'w-lang'
   | 'w-algo'
+  | 'w-net'
   | 'w-sec'
   | 'w-infra'
+  | 'w-mgmt'
   | 'cka-debug'
   | 'cka-cluster'
   | 'cka-rbac'
@@ -248,6 +250,14 @@ export interface Cheatsheet {
 /** 영역별 모의고사 문항 수. 적지 않은 영역은 출제하지 않는다. */
 export type ExamCounts = Partial<Record<CategoryId, number>>
 
+/** 과목 비율은 그대로 두고 문항 수만 줄인 모의고사 규모 */
+export interface ExamSize {
+  /** 전체 문항 수 */
+  total: number
+  label: string
+  minutes: number
+}
+
 export interface ExamTrackConfig {
   id: ExamTrackId
   name: string
@@ -264,6 +274,8 @@ export interface ExamTrackConfig {
   focusDurationMin: number
   categories: CategoryMeta[]
   defaultExamCounts: ExamCounts
+  /** 고를 수 있는 모의고사 규모. 첫 번째가 실전 규모이고, 있으면 과목 순서대로 출제한다 */
+  examSizes?: readonly ExamSize[]
   /** 영역별 배점 비중(%). 없으면 모든 문항의 배점이 같다 */
   categoryWeights?: Partial<Record<CategoryId, number>>
   /** 직접 만드는 문제에서 고를 수 있는 유형 */

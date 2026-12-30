@@ -16,8 +16,17 @@ import type { LoadedStore } from '../hooks/useExamStore.ts'
 import { type PrintExam, toPrintExam } from '../lib/examPrint.ts'
 import type { MockSessionStore } from '../hooks/useMockSession.ts'
 import { examSetLabel, formatClock, formatDateTime, formatDuration } from '../lib/format.ts'
-import { deadlineOf, elapsedTick, isAnswered, type MockSession, setStats } from '../lib/mock.ts'
-import { EXAM_PRESETS, type ExamPreset, fitCounts, generateMockExam, questionPoints, recentExamQuestionIds } from '../lib/srs.ts'
+import { deadlineOf, elapsedTick, examSections, isAnswered, type MockSession, setStats } from '../lib/mock.ts'
+import {
+  EXAM_PRESETS,
+  type ExamPreset,
+  fitCounts,
+  generateMockExam,
+  minCorrect,
+  questionPoints,
+  recentExamQuestionIds,
+  scaleCounts,
+} from '../lib/srs.ts'
 import type { MockExamRecord } from '../types/exam.ts'
 import { MockHistory } from './DashboardView.tsx'
 
@@ -77,10 +86,14 @@ function ExamStart({
   onPrint: (exam: PrintExam | null) => void
 }) {
   const { track, mockSets } = store
-  const [limit, setLimit] = useState(String(track.examDurationMin))
+  const sizes = track.examSizes
+  const [size, setSize] = useState(sizes?.[0])
+  const [limit, setLimit] = useState('full')
+  // 규모를 고르는 시험은 규모마다 시간이 정해져 있다.
+  const fullMinutes = size?.minutes ?? track.examDurationMin
   const limits = [
-    { value: String(track.examDurationMin), label: `${track.examDurationMin}분 실전` },
-    { value: String(track.focusDurationMin), label: `${track.focusDurationMin}분 집중` },
+    { value: 'full', label: `${fullMinutes}분 실전` },
+    ...(sizes ? [] : [{ value: 'focus', label: `${track.focusDurationMin}분 집중` }]),
     { value: 'none', label: '제한 없음' },
   ]
   const [preset, setPreset] = useState<ExamPreset>('standard')
@@ -89,38 +102,71 @@ function ExamStart({
   const pool = includeCustom ? store.questions : store.questions.filter((q) => q.source === 'builtin')
   // 출제 비중을 고르는 것은 실기뿐이고, 다른 시험은 정해진 비중을 쓴다.
   const presets = track.id === 'eip-practical'
-  const wanted = presets ? EXAM_PRESETS[preset].counts : track.defaultExamCounts
+  const wanted = presets
+    ? EXAM_PRESETS[preset].counts
+    : size
+      ? scaleCounts(track.defaultExamCounts, size.total)
+      : track.defaultExamCounts
   const counts = fitCounts(wanted, pool)
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
   const total = sum(Object.values(counts))
   const fullTotal = sum(Object.values(wanted))
   const records = [...store.state.mockExams].reverse()
   const stats = setStats(store.state.mockExams)
-  const limitSec = limit === 'none' ? null : Number(limit) * 60
+  const limitSec = limit === 'none' ? null : (limit === 'full' ? fullMinutes : track.focusDurationMin) * 60
   const startRandom = () => {
     const recentQuestionIds = recentExamQuestionIds(store.state.mockExams)
     onStart(
       limitSec,
-      generateMockExam(pool, { recentQuestionIds, counts }).map((q) => q.id),
+      generateMockExam(pool, { recentQuestionIds, counts, grouped: sizes !== undefined }).map((q) => q.id),
     )
   }
   return (
     <div className="space-y-4">
       <Panel>
-        <h1 className="text-lg font-bold">{total}문항 실전 모의고사</h1>
+        <h1 className="text-lg font-bold">{size ? '과목별 모의고사' : `${total}문항 실전 모의고사`}</h1>
         <p className="mt-1 text-sm text-sub">
           {total}문항이 나오고{' '}
           {track.categoryWeights ? '배점은 영역별 비중에 따라 다릅니다' : `문항당 ${Math.round(10000 / total) / 100}점입니다`}.{' '}
           {track.passScore}점 이상이면 합격입니다.
           {track.minCategoryScore !== undefined &&
             ` 한 과목이라도 ${track.minCategoryScore}점에 못 미치면 과락으로 불합격입니다.`}{' '}
-          시간 제한을 고른 뒤 {mockSets.length > 0 ? '고정 회차나 랜덤 출제로 ' : ''}시작하세요.
+          {size ? '규모와 ' : ''}시간 제한을 고른 뒤 {mockSets.length > 0 ? '고정 회차나 랜덤 출제로 ' : ''}시작하세요.
         </p>
         {total < fullTotal && (
           <p className="mt-2 rounded-xl bg-warn-soft px-3 py-2 text-sm">
             <strong className="text-warn">문제 준비 중</strong> 실전 구성은 {fullTotal}문항이지만 지금은 준비된 {total}
             문항만 출제합니다.
           </p>
+        )}
+        {sizes && (
+          <div role="group" aria-label="응시 규모" className="mt-3 grid gap-2 sm:grid-cols-3">
+            {sizes.map((s) => {
+              const perSubject = s.total / track.categories.length
+              return (
+                <button
+                  key={s.total}
+                  type="button"
+                  aria-pressed={s === size}
+                  onClick={() => setSize(s)}
+                  className={cx(
+                    'min-h-11 rounded-xl border px-3.5 py-2.5 text-left transition-colors',
+                    s === size ? 'border-accent-fill bg-accent-soft' : 'border-control bg-surface hover:bg-sunken/70',
+                  )}
+                >
+                  <span className="flex items-baseline justify-between gap-2 text-[15px] font-bold tabular-nums">
+                    {s.label}
+                    <span className={cx('text-sm', s === size ? 'text-accent' : 'text-sub')}>{s.minutes}분</span>
+                  </span>
+                  <span className="mt-0.5 block text-xs text-sub tabular-nums">
+                    과목마다 {perSubject}문항
+                    {track.minCategoryScore !== undefined &&
+                      `, ${minCorrect(perSubject, track.minCategoryScore)}문항 미만이면 과락`}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
         )}
         <Segmented
           label="시간 제한"
@@ -192,7 +238,7 @@ function ExamStart({
       <Panel>
         <h2 className="text-[15px] font-bold">랜덤 모의고사</h2>
         <p className="mt-0.5 text-xs text-muted">
-          {presets ? '고른 출제 비중으로' : '실제 시험의 비중에 맞춰'} 매번 새로 뽑습니다. 최근 두 번의 시험에 나온 문제는 되도록 뺍니다.
+          {presets ? '고른 출제 비중으로' : size ? '과목 순서대로 같은 수만큼' : '실제 시험의 비중에 맞춰'} 매번 새로 뽑습니다. 최근 두 번의 시험에 나온 문제는 되도록 뺍니다.
         </p>
         {presets && (
           <>
@@ -233,7 +279,7 @@ function ExamStart({
           </label>
         )}
         <Button variant="primary" className="mt-3 w-full sm:w-auto sm:px-6" onClick={startRandom}>
-          랜덤 시험 시작
+          {size ? `${size.label} 시작` : '랜덤 시험 시작'}
         </Button>
       </Panel>
 
@@ -303,6 +349,11 @@ function ExamRunner({
     [questionIds, store.byId, store.track, question.category],
   )
 
+  const sections = useMemo(
+    () => (store.track.examSizes ? examSections(questionIds, (q) => store.byId.get(q)?.category) : null),
+    [questionIds, store.byId, store.track],
+  )
+
   const { addTime } = mock
   useEffect(() => {
     let last = performance.now()
@@ -328,6 +379,39 @@ function ExamRunner({
     if (next < 0 || next >= total) return
     mock.update(() => ({ current: next }))
     window.scrollTo(0, 0)
+  }
+
+  const plateButton = (qid: string, i: number) => {
+    const done = isAnswered(session, qid)
+    const flag = session.flags.includes(qid)
+    return (
+      <button
+        key={qid}
+        type="button"
+        aria-current={i === current ? 'true' : undefined}
+        aria-label={`${i + 1}번, ${done ? '작성됨' : '미작성'}${flag ? ', 다시 확인' : ''}`}
+        onClick={() => {
+          move(i)
+          // 과목별 번호판은 휴대폰 화면을 거의 다 덮으므로 고르면 접는다.
+          if (sections && !window.matchMedia('(min-width: 48rem)').matches) setShowPlate(false)
+        }}
+        className={cx(
+          'relative rounded-xl border tabular-nums transition-colors md:min-h-9 md:text-sm',
+          // 한 줄에 10개를 넣어 80문항도 한 화면에 보이게 한다.
+          sections ? 'min-h-10 text-xs md:rounded-lg' : 'min-h-11 text-sm',
+          flag
+            ? 'border-warn-fill/50 bg-warn-soft text-warn'
+            : done
+              ? 'border-transparent bg-accent-soft text-accent'
+              : 'border-control bg-surface text-sub',
+          done && 'font-semibold',
+          i === current && 'ring-2 ring-accent-fill',
+        )}
+      >
+        {i + 1}
+        {flag && <Flag size={sections ? 8 : 10} aria-hidden className="absolute top-0.5 right-0.5 fill-current" />}
+      </button>
+    )
   }
 
   return (
@@ -357,37 +441,28 @@ function ExamRunner({
           </Button>
         </div>
         {showPlate && (
-          <div id="exam-plate" className="pt-1.5 pb-1">
-            <div className="grid grid-cols-5 gap-1 sm:grid-cols-10">
-              {questionIds.map((qid, i) => {
-                const done = isAnswered(session, qid)
-                const flag = session.flags.includes(qid)
-                return (
-                  <button
-                    key={qid}
-                    type="button"
-                    aria-current={i === current ? 'true' : undefined}
-                    aria-label={`${i + 1}번, ${done ? '작성됨' : '미작성'}${flag ? ', 다시 확인' : ''}`}
-                    onClick={() => move(i)}
-                    className={cx(
-                      'relative min-h-11 rounded-xl border text-sm tabular-nums transition-colors md:min-h-9',
-                      flag
-                        ? 'border-warn-fill/50 bg-warn-soft text-warn'
-                        : done
-                          ? 'border-transparent bg-accent-soft text-accent'
-                          : 'border-control bg-surface text-sub',
-                      done && 'font-semibold',
-                      i === current && 'ring-2 ring-accent-fill',
-                    )}
-                  >
-                    {i + 1}
-                    {flag && (
-                      <Flag size={10} aria-hidden className="absolute top-1 right-1 fill-current" />
-                    )}
-                  </button>
-                )
-              })}
-            </div>
+          <div id="exam-plate" className="max-h-[calc(100dvh-11rem)] overflow-y-auto px-0.5 pt-1.5 pb-1">
+            {sections ? (
+              <div className="grid gap-x-5 gap-y-1.5 md:grid-cols-2">
+                {sections.map((section, n) => (
+                  <section key={section.category} aria-label={CATEGORY_BY_ID[section.category].label}>
+                    <h2 className="mb-0.5 flex justify-between gap-2 text-xs font-semibold text-sub">
+                      <span className="truncate">
+                        {n + 1}과목 {CATEGORY_BY_ID[section.category].label}
+                      </span>
+                      <span className="shrink-0 font-medium text-muted tabular-nums">
+                        {section.questionIds.filter((q) => isAnswered(session, q)).length} / {section.questionIds.length}
+                      </span>
+                    </h2>
+                    <div className="grid grid-cols-10 gap-1">
+                      {section.questionIds.map((qid, i) => plateButton(qid, section.start + i))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-5 gap-1 sm:grid-cols-10">{questionIds.map(plateButton)}</div>
+            )}
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               <Badge>미작성</Badge>
               <Badge tone="accent">작성됨</Badge>
@@ -405,13 +480,14 @@ function ExamRunner({
 
       <Panel>
         <header className="mb-3 flex items-start justify-between gap-2">
-          <div className="flex min-h-11 min-w-0 items-center gap-2 md:min-h-9">
+          <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:min-h-9">
             {/* 제목과 세부 과목이 풀이의 힌트가 되므로 채점이 끝난 결과 화면에서만 보여 준다. */}
-            <h2 className="text-lg leading-snug font-bold tabular-nums">
+            <h2 className="text-lg leading-snug font-bold whitespace-nowrap tabular-nums">
               문제 {current + 1} / {total}
             </h2>
             {session.setId && <Badge tone="accent">{examSetLabel(session.setId)}</Badge>}
             <Badge>{Math.round(points * 100) / 100}점</Badge>
+            {sections && <Badge>{CATEGORY_BY_ID[question.category].label}</Badge>}
           </div>
           <Button
             aria-pressed={flagged}
@@ -558,18 +634,33 @@ function ExamResult({
             const s = record.categoryScores[c.id] ?? { correct: 0, total: 0 }
             const failed = record.failedCategories?.includes(c.id)
             return (
-              <li key={c.id} className="flex items-center gap-2.5 rounded-xl bg-sunken px-2.5 py-2">
+              <li
+                key={c.id}
+                className={cx(
+                  'flex items-center gap-2.5 rounded-xl px-2.5 py-2',
+                  failed ? 'bg-bad-soft ring-1 ring-bad-fill/60' : 'bg-sunken',
+                )}
+              >
                 <CategoryIcon id={c.id} small />
-                <span className="min-w-0">
-                  <span className="block text-xs text-muted">{c.label}</span>
-                  <span className="text-sm font-bold tabular-nums">
-                    {s.correct} / {s.total}
-                    {store.track.minCategoryScore !== undefined && s.total > 0 && (
-                      <span className={cx('ml-1.5 text-xs', failed ? 'text-bad' : 'font-medium text-muted')}>
-                        {Math.round((s.correct / s.total) * 100)}점{failed && ' 과락'}
+                <span className="min-w-0 flex-1">
+                  <span className={cx('block text-xs', failed ? 'text-sub' : 'text-muted')}>{c.label}</span>
+                  {store.track.minCategoryScore !== undefined && s.total > 0 ? (
+                    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm tabular-nums">
+                      <strong className={cx(failed && 'text-bad')}>{Math.round((s.correct / s.total) * 100)}점</strong>
+                      <span className={cx('text-xs', failed ? 'text-sub' : 'text-muted')}>
+                        {s.correct} / {s.total}
                       </span>
-                    )}
-                  </span>
+                      {failed && (
+                        <span className="rounded-md bg-bad-fill px-1.5 py-0.5 text-xs font-bold text-white dark:text-canvas">
+                          과락
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="text-sm font-bold tabular-nums">
+                      {s.correct} / {s.total}
+                    </span>
+                  )}
                 </span>
               </li>
             )

@@ -11,7 +11,7 @@ import { MOCK_SET_COUNTS, MOCK_SETS } from '../src/data/mockSets.ts'
 import { NCS_DOMAINS } from '../src/data/ncsDomains.ts'
 import { ALL_CATEGORIES, CATEGORIES } from '../src/data/categories.ts'
 import { CKA } from '../src/data/tracks/cka.ts'
-import { EIP_WRITTEN } from '../src/data/tracks/eipWritten.ts'
+import { EIP_WRITTEN } from '../src/data/tracks/eipWritten/index.ts'
 import { TRACK_META } from '../src/data/tracks/meta.ts'
 import { TRACKS } from '../src/data/tracks.ts'
 import { QUESTIONS } from '../src/data/questions/index.ts'
@@ -22,7 +22,7 @@ import { SUBCATEGORIES_BY_CATEGORY, validateQuestion } from '../src/lib/storage.
 import { TREND_TAG } from '../src/lib/tags.ts'
 import { varSteps } from '../src/lib/trace.ts'
 import { buildIndexSource, buildTrackIndexSource, INDEX_PATH, TRACK_INDEX_PATH } from './generate-question-index.mjs'
-import { computeCalculations, runSql, SQL_FIXTURES, SQL_WRITING_CHECKS } from './reference-answers.mjs'
+import { computeCalculations, computeWrittenChoices, runSql, SQL_FIXTURES, SQL_WRITING_CHECKS } from './reference-answers.mjs'
 
 const errors = []
 const fail = (where, message) => errors.push(`${where}: ${message}`)
@@ -504,6 +504,55 @@ if (buildTrackIndexSource() !== readFileSync(TRACK_INDEX_PATH, 'utf8')) {
   fail('트랙 인덱스', '문제와 다릅니다. `pnpm generate:index`로 다시 만드세요')
 }
 
+// ---------- 7. 필기 80문항 ----------
+
+const WRITTEN_PER_SUBJECT = 20
+const WRITTEN_CARDS_PER_SUBJECT = 10
+const WRITTEN_SHEETS = ['sheet-w-sw-dev', 'sheet-w-db', 'sheet-w-prog', 'sheet-w-sys-mgmt']
+/** 정답 번호 하나가 80문항에서 나오는 횟수의 범위 */
+const ANSWER_RANGE = [16, 24]
+/** 실행해서 확인하는 문항의 최소 개수 */
+const MIN_WRITTEN_RUN = 8
+
+const answerCounts = [0, 0, 0, 0]
+for (const c of TRACKS['eip-written'].categories) {
+  const questions = EIP_WRITTEN.questions.filter((q) => q.category === c.id)
+  const cards = EIP_WRITTEN.flashcards.filter((card) => card.category === c.id)
+  if (questions.length !== WRITTEN_PER_SUBJECT) fail(c.id, `문제 ${questions.length}개 (필요 ${WRITTEN_PER_SUBJECT}개)`)
+  if (cards.length !== WRITTEN_CARDS_PER_SUBJECT) fail(c.id, `카드 ${cards.length}장 (필요 ${WRITTEN_CARDS_PER_SUBJECT}장)`)
+  for (const s of c.subcategories) {
+    if (!questions.some((q) => q.subcategory === s)) fail(c.id, `${s} 문제가 없습니다`)
+  }
+}
+for (const q of EIP_WRITTEN.questions) {
+  if (q.type !== 'multiple-choice' || q.matchMode !== 'choice-index') fail(q.id, '필기는 4지선다만 넣을 수 있습니다')
+  if (q.choices?.length !== 4 || q.choiceExplanations?.length !== 4) fail(q.id, '보기와 보기별 해설이 4개씩 필요합니다')
+  else if (new Set(q.choiceExplanations).size !== 4) fail(q.id, '보기별 해설에 같은 내용이 있습니다')
+  if (q.hints.length !== 2) fail(q.id, `힌트 ${q.hints.length}개 (필요 2개)`)
+  if (q.answers.length !== 1 || !/^[1-4]$/.test(q.answers[0])) fail(q.id, '정답은 1~4 가운데 하나여야 합니다')
+  else answerCounts[Number(q.answers[0]) - 1] += 1
+  // 보기의 순서를 바꾸면 어긋나므로 번호로 보기를 가리키지 않는다.
+  if ([q.explanation, ...(q.choiceExplanations ?? [])].some((t) => /[1-4]번 보기|보기 [1-4]번/.test(t))) fail(q.id, '해설에서 보기 번호를 가리킵니다')
+}
+for (const [i, count] of answerCounts.entries()) {
+  if (count < ANSWER_RANGE[0] || count > ANSWER_RANGE[1]) fail('필기 정답 분포', `${i + 1}번이 ${count}개 (${ANSWER_RANGE.join('~')}개 필요)`)
+}
+if (EIP_WRITTEN.cheatsheets.map((s) => s.id).join() !== WRITTEN_SHEETS.join()) fail('필기 치트시트', `필요한 것: ${WRITTEN_SHEETS.join(', ')}`)
+for (const sheet of EIP_WRITTEN.cheatsheets) {
+  if (sheet.sections.length === 0 || sheet.pitfalls.length === 0) fail(sheet.id, '내용이 비어 있습니다')
+}
+const writtenRun = choiceCode.filter((q) => q.track === 'eip-written').length
+if (writtenRun < MIN_WRITTEN_RUN) fail('필기 실행 문항', `${writtenRun}개 (최소 ${MIN_WRITTEN_RUN}개)`)
+
+let writtenCalculated = 0
+const writtenChoices = Object.entries(computeWrittenChoices())
+for (const [id, expected] of writtenChoices) {
+  const q = EIP_WRITTEN.questions.find((item) => item.id === id)
+  const actual = q?.choices[Number(q.answers[0]) - 1]
+  if (actual === expected) writtenCalculated += 1
+  else fail(id, `계산 결과 불일치: 실제 ${expected}, 정답 보기 ${actual}`)
+}
+
 // ---------- 결과 ----------
 
 const total = (language) => codeQuestions.filter((q) => q.subcategory === language).length
@@ -516,7 +565,11 @@ console.log(`SQL 실행: ${sqlPassed}/${sqlQuestions.length}, SQL 작성: ${writ
 console.log(`고정 모의고사: ${MOCK_SETS.length}세트 ${usedIn.size}문항, 주요항목 매핑: ${mapped}/${QUESTIONS.length + FLASHCARDS.length}건`)
 console.log(`문제 인덱스 일치: ${indexed}/${QUESTIONS.length} (${indexKb.toFixed(1)}KB)`)
 console.log(`스키마 검사: 문제 ${QUESTIONS.length}개(약술형 ${essays.length}개, 최신 경향 ${trendCount}개), 플래시카드 ${FLASHCARDS.length}장, 치트시트 ${CHEATSHEETS.length}개`)
-console.log(`필기: 문제 ${EIP_WRITTEN.questions.length}개, CKA: 문제 ${CKA.questions.length}개, 4지선다 코드·SQL 실행: ${choicePassed}/${choiceCode.length}`)
+console.log(
+  `필기: 문제 ${EIP_WRITTEN.questions.length}개, 플래시카드 ${EIP_WRITTEN.flashcards.length}장, 치트시트 ${EIP_WRITTEN.cheatsheets.length}개, ` +
+    `정답 번호 분포 ${answerCounts.join('/')}, 코드·SQL 실행 ${choicePassed}/${choiceCode.length}, 계산 재검증 ${writtenCalculated}/${writtenChoices.length}`,
+)
+console.log(`CKA: 문제 ${CKA.questions.length}개`)
 if (errors.length > 0) {
   console.error(`\n오류 ${errors.length}건\n${errors.map((e) => `- ${e}`).join('\n')}`)
   process.exitCode = 1

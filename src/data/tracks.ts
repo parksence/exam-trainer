@@ -39,6 +39,11 @@ export const TRACKS: Record<ExamTrackId, ExamTrackConfig> = {
     focusDurationMin: 30,
     categories: WRITTEN_CATEGORIES,
     defaultExamCounts: countsOf(WRITTEN_CATEGORIES),
+    examSizes: [
+      { total: 80, label: '실전 80문항', minutes: 120 },
+      { total: 40, label: '빠른 40문항', minutes: 60 },
+      { total: 20, label: '미니 20문항', minutes: 30 },
+    ],
     questionTypes: ['multiple-choice'],
     guide: {
       title: '2027~2029년 필기 기준 요약',

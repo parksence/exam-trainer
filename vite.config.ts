@@ -13,6 +13,8 @@ export default defineConfig({
             { name: 'react', test: /node_modules[\\/].*(react|react-dom|scheduler)[\\/]/ },
             // 전체 문제는 loader.ts가 필요할 때 받는다. 목록 정보(meta, indexData)는 첫 화면에 남긴다.
             { name: 'questions', test: /src[\\/]data[\\/]questions[\\/](index|programming|sqlDb|networkSecurity|swEngineering)\.ts/ },
+            // 트랙이 늘어도 첫 화면 코드가 커지지 않게 필기와 CKA의 목록 정보를 따로 나눈다.
+            { name: 'trackIndex', test: /src[\\/]data[\\/]tracks[\\/]indexData\.ts/ },
           ],
         },
       },

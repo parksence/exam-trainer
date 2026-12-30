@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CATEGORIES, CKA_CATEGORIES, WRITTEN_CATEGORIES } from '../../data/categories.ts'
 import { QUESTIONS } from '../../data/questions/index.ts'
 import { CKA } from '../../data/tracks/cka.ts'
-import { EIP_WRITTEN } from '../../data/tracks/eipWritten.ts'
+import { EIP_WRITTEN } from '../../data/tracks/eipWritten/index.ts'
 import { loadedTrack, loadTrack } from '../../data/tracks/loader.ts'
 import { TRACK_META } from '../../data/tracks/meta.ts'
 import { TRACK_IDS, TRACKS } from '../../data/tracks.ts'
@@ -49,6 +49,9 @@ import {
 } from '../storage.ts'
 import { trackStorage } from '../trackStorage.ts'
 import { summarizeTrack } from '../trackSummary.ts'
+
+/** 과목마다 한 문항씩 고른 작은 시험 */
+const WRITTEN_FOUR = EIP_WRITTEN.questions.filter((q) => q.id.endsWith('-01'))
 
 const NOW = new Date('2026-12-30T09:00:00.000Z')
 const LATER = new Date('2026-12-31T09:00:00.000Z')
@@ -513,13 +516,13 @@ describe('트랙별 합격 판정', () => {
     expect(Object.keys(record.categoryScores).sort()).toEqual([...C].sort())
     expect(Object.keys(progress)).toHaveLength(5)
 
-    const answers = EIP_WRITTEN.questions.map((q) => ({
+    const answers = WRITTEN_FOUR.map((q) => ({
       questionId: q.id,
       userAnswer: q.answers[0]!,
       isCorrect: q.category !== 'w-db',
     }))
     const failed = summarizeMockExam(
-      { id: 'exam-w', startedAt: NOW, completedAt: LATER, questions: [...EIP_WRITTEN.questions], answers },
+      { id: 'exam-w', startedAt: NOW, completedAt: LATER, questions: WRITTEN_FOUR, answers },
       written,
     )
     expect(failed).toMatchObject({ score: 75, passed: false, failedCategories: ['w-db'] })
@@ -549,8 +552,8 @@ describe('트랙 설정과 학습 자료', () => {
   it('트랙의 자료를 따로 받고 목록 정보와 문제가 일치한다', async () => {
     expect(loadedTrack('cka')).toBeUndefined()
     const contents = await Promise.all(TRACK_IDS.map(loadTrack))
-    expect(contents.map((c) => c.questions.length)).toEqual([118, 4, 5])
-    expect(contents.map((c) => [c.flashcards.length, c.cheatsheets.length])).toEqual([[76, 10], [4, 1], [5, 1]])
+    expect(contents.map((c) => c.questions.length)).toEqual([118, 80, 5])
+    expect(contents.map((c) => [c.flashcards.length, c.cheatsheets.length])).toEqual([[76, 10], [40, 4], [5, 1]])
     expect(contents[0]!.mockSets).toHaveLength(5)
     expect(loadedTrack('cka')).toBe(contents[2])
     TRACK_IDS.forEach((id, i) => {
@@ -572,7 +575,7 @@ describe('트랙 설정과 학습 자료', () => {
   it('트랙 카드의 통계는 그 트랙의 기록만 센다', () => {
     const { tracks } = withProgress('cka', 'cka-ts-01')
     expect(summarizeTrack('cka', tracks.cka, NOW)).toMatchObject({ solved: 1, total: 5, estimate: { score: 30 } })
-    expect(summarizeTrack('eip-written', tracks['eip-written'], NOW)).toMatchObject({ solved: 0, total: 4 })
+    expect(summarizeTrack('eip-written', tracks['eip-written'], NOW)).toMatchObject({ solved: 0, total: 80 })
   })
 })
 

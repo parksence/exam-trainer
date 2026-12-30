@@ -25,6 +25,30 @@ export interface MockSession {
   setId?: string
 }
 
+export interface ExamSection {
+  category: CategoryId
+  /** 전체 시험에서 이 과목의 첫 문항 순번(0부터) */
+  start: number
+  questionIds: string[]
+}
+
+/** 과목끼리 모아 낸 시험을 과목별로 나눈다. 과목이 섞여 있거나 하나뿐이면 null. */
+export function examSections(
+  questionIds: readonly string[],
+  categoryOf: (id: string) => CategoryId | undefined,
+): ExamSection[] | null {
+  const sections: ExamSection[] = []
+  for (const [i, id] of questionIds.entries()) {
+    const category = categoryOf(id)
+    if (category === undefined) return null
+    const last = sections.at(-1)
+    if (last?.category === category) last.questionIds.push(id)
+    else if (sections.some((s) => s.category === category)) return null
+    else sections.push({ category, start: i, questionIds: [id] })
+  }
+  return sections.length > 1 ? sections : null
+}
+
 export function deadlineOf(session: MockSession): number | null {
   return session.limitSec === null ? null : Date.parse(session.startedAt) + session.limitSec * 1000
 }

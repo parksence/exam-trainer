@@ -12,7 +12,7 @@ const LOADERS: Record<ExamTrackId, () => Promise<TrackContent>> = {
     ])
     return { questions, flashcards: FLASHCARDS, cheatsheets: CHEATSHEETS, mockSets: MOCK_SETS }
   },
-  'eip-written': async () => (await import('./eipWritten.ts')).EIP_WRITTEN,
+  'eip-written': async () => (await import('./eipWritten/index.ts')).EIP_WRITTEN,
   cka: async () => (await import('./cka.ts')).CKA,
 }
 

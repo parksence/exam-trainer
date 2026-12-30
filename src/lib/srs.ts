@@ -87,6 +87,22 @@ export function questionPoints(
   return total === 0 ? 0 : (weightOf(rules, category, count(category)) / count(category) / total) * 100
 }
 
+/** 과목 비율을 지키면서 전체 문항 수를 total로 맞춘다. 나누어떨어지는 규모만 받는다. */
+export function scaleCounts(counts: ExamCounts, total: number): ExamCounts {
+  const full = Object.values(counts).reduce((a, b) => a + b, 0)
+  return Object.fromEntries(
+    Object.entries(counts).map(([id, count]) => {
+      const scaled = (count * total) / full
+      if (!Number.isInteger(scaled)) throw new RangeError(`${total}문항을 과목 비율대로 나눌 수 없습니다`)
+      return [id, scaled]
+    }),
+  )
+}
+
+/** 한 과목에서 이만큼은 맞혀야 과락이 아니다. */
+export const minCorrect = (count: number, minCategoryScore: number): number =>
+  Math.ceil((count * minCategoryScore) / 100)
+
 /** 준비된 문제보다 많이 내지 않도록 영역별 문항 수를 줄인다. */
 export const fitCounts = (counts: ExamCounts, questions: readonly QuestionMeta[]): ExamCounts =>
   Object.fromEntries(
@@ -420,6 +436,8 @@ export interface MockExamOptions {
   recentQuestionIds?: Iterable<string>
   /** 영역별 문항 수. 넘기지 않으면 표준 비율(8:3:4:5)을 쓴다 */
   counts?: ExamCounts
+  /** true이면 과목끼리 모아 과목 순서대로 낸다. 과목 안의 순서는 섞는다 */
+  grouped?: boolean
 }
 
 /** 직전 시험들에 나온 문제 id를 최근 시험부터 모은다. */
@@ -435,8 +453,12 @@ export function generateMockExam<T extends QuestionMeta>(
   questions: readonly T[],
   options: Rng | MockExamOptions = {},
 ): T[] {
-  const { rng = Math.random, recentQuestionIds = [], counts = EXAM_PRESETS.standard.counts }: MockExamOptions =
-    typeof options === 'function' ? { rng: options } : options
+  const {
+    rng = Math.random,
+    recentQuestionIds = [],
+    counts = EXAM_PRESETS.standard.counts,
+    grouped = false,
+  }: MockExamOptions = typeof options === 'function' ? { rng: options } : options
   // 같은 문제가 여러 번 나왔으면 가장 최근 순번을 남긴다.
   const recency = new Map<string, number>()
   for (const id of recentQuestionIds) if (!recency.has(id)) recency.set(id, recency.size)
@@ -452,9 +474,10 @@ export function generateMockExam<T extends QuestionMeta>(
     const reused = pool
       .filter((q) => recency.has(q.id))
       .sort((a, b) => recency.get(b.id)! - recency.get(a.id)!)
-    return [...picked, ...reused.slice(0, examCount - picked.length)]
+    const chosen = [...picked, ...reused.slice(0, examCount - picked.length)]
+    return grouped ? shuffle(chosen, rng) : chosen
   })
-  return shuffle(picked, rng)
+  return grouped ? picked : shuffle(picked, rng)
 }
 
 export interface MockExamInput {

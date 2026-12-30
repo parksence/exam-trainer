@@ -7,6 +7,20 @@ export const SQL_FIXTURES = {
     setup: `CREATE TABLE BONUS(EMP_ID INTEGER, AMOUNT INTEGER);
       INSERT INTO BONUS VALUES (1,100),(2,NULL),(3,200),(4,NULL),(5,300);`,
   },
+  'wr-db-12': {
+    setup: `CREATE TABLE SALES(REGION TEXT, AMOUNT INTEGER);
+      INSERT INTO SALES VALUES ('EAST',50),('EAST',200),('WEST',150),('WEST',180),('NORTH',300),('NORTH',40);`,
+  },
+  'wr-db-17': {
+    setup: `CREATE TABLE DEPT(DEPT_ID INTEGER, NAME TEXT);
+      CREATE TABLE EMP(EMP_ID INTEGER, DEPT_ID INTEGER, SAL INTEGER);
+      INSERT INTO DEPT VALUES (1,'HR'),(2,'IT'),(3,'PR');
+      INSERT INTO EMP VALUES (10,1,200),(11,2,400),(12,2,500);`,
+  },
+  'wr-db-18': {
+    setup: `CREATE TABLE SCORE(NAME TEXT, POINT INTEGER);
+      INSERT INTO SCORE VALUES ('A',90),('B',90),('C',80),('D',70);`,
+  },
   'sql-01': {
     setup: `CREATE TABLE EMP(NAME TEXT, DEPT TEXT, SAL INTEGER);
       INSERT INTO EMP VALUES ('A','HR',300),('B','HR',500),('C','IT',400),('D','IT',600),('E','IT',200),('F','PR',700);`,
@@ -290,5 +304,63 @@ export function computeCalculations() {
     'sw-13': hrn({ P1: [0, 5], P2: [1, 7], P3: [2, 3], P4: [4, 2] }),
     'sw-14': String(roundRobinWait([5, 2, 4, 3], 2)),
     'sw-10': [false, true].map((p) => averageWait(processes, p)).join(', '),
+  }
+}
+
+/** 후위 표기식을 스택으로 계산한다. */
+function postfix(expression) {
+  const apply = { '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b }
+  const stack = []
+  for (const token of expression.split(' ')) {
+    if (apply[token]) {
+      const right = stack.pop()
+      stack.push(apply[token](stack.pop(), right))
+    } else stack.push(Number(token))
+  }
+  return stack[0]
+}
+
+/** 전위와 중위 순회로 트리를 복원해 후위 순회한다. */
+function postorder(pre, inorder) {
+  if (pre.length === 0) return []
+  const at = inorder.indexOf(pre[0])
+  return [
+    ...postorder(pre.slice(1, at + 1), inorder.slice(0, at)),
+    ...postorder(pre.slice(at + 1), inorder.slice(at + 1)),
+    pre[0],
+  ]
+}
+
+/** 끝 작업까지 가장 오래 걸리는 경로. tasks는 { 이름: [선행 작업, 기간] }이고 선행 작업이 먼저 나온다. */
+function criticalPath(tasks) {
+  const done = {}
+  for (const [name, [before, days]] of Object.entries(tasks)) {
+    const previous = [...before].map((b) => done[b]).sort((a, b) => b.days - a.days)[0] ?? { path: [], days: 0 }
+    done[name] = { path: [...previous.path, name], days: previous.days + days }
+  }
+  const { path, days } = Object.values(done).sort((a, b) => b.days - a.days)[0]
+  return `${path.join('-')}, ${days}일`
+}
+
+/** 필기 계산 문항의 정답 보기를 지문의 조건만으로 다시 구한다. */
+export function computeWrittenChoices() {
+  const calls = { A: 'BCD', B: 'E', C: 'EF', D: 'E' }
+  const [, broadcast, hosts] = subnet('192.168.10.77', 27).split(', ')
+  const jobs = { A: [10, 5], B: [6, 2], C: [15, 10], D: [4, 4] }
+  const ratio = ([wait, burst]) => (wait + burst) / burst
+  const effort = 48000 / 800
+  return {
+    'wr-sw-13': `${Object.values(calls).filter((to) => to.includes('E')).length}, ${calls.C.length}`,
+    'wr-sw-14': String(postfix('5 2 3 + * 4 -')),
+    'wr-sw-16': postorder([...'ABDECF'], [...'DBEAFC']).join(' '),
+    'wr-db-05': `${3 + 2}, ${4 * 5}`,
+    'wr-prog-11': String(averageWait([[0, 8], [1, 4], [3, 1], [5, 3]], true)),
+    'wr-prog-12': Object.keys(jobs).sort((a, b) => ratio(jobs[b]) - ratio(jobs[a])).join(', '),
+    'wr-prog-14': String(pageFaults([1, 2, 3, 1, 4, 2, 5, 1], 3, 'LRU')),
+    'wr-prog-18': `${broadcast}, ${hosts}개`,
+    'wr-sys-03': `${effort}인월, ${effort / 5}개월`,
+    'wr-sys-06': criticalPath({ A: ['', 3], B: ['A', 5], C: ['A', 2], D: ['B', 4], E: ['C', 6], F: ['DE', 2] }),
+    'wr-sys-13': `${2 * (5 - 1)}TB, 1개`,
+    'wr-sys-18': `${(12 * 11) / 2}개, ${2 * 12}개`,
   }
 }
