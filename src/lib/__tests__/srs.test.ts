@@ -73,7 +73,7 @@ describe('buildReviewQueue', () => {
     expect(buildReviewQueue(pool, progress, { now: NOW, limit: 1 })).toHaveLength(1)
     expect(buildReviewQueue(pool, progress, { now: NOW, includeNew: false })).toHaveLength(3)
     const sql = buildReviewQueue(QUESTIONS, {}, { category: 'sql-db' })
-    expect(sql).toHaveLength(12)
+    expect(sql).toHaveLength(QUESTIONS.filter((q) => q.category === 'sql-db').length)
     expect(sql.every((q) => q.category === 'sql-db')).toBe(true)
   })
 })
@@ -87,8 +87,8 @@ describe('estimateScore', () => {
   })
 
   it('모두 맞히면 100점, 모두 틀리면 0점이다', () => {
-    expect(estimateScore(QUESTIONS, all('correct'))).toMatchObject({ score: 100, passed: true, coverage: 1 })
-    expect(estimateScore(QUESTIONS, all('wrong')).score).toBe(0)
+    expect(estimateScore(QUESTIONS, all('correct'), NOW)).toMatchObject({ score: 100, passed: true, coverage: 1 })
+    expect(estimateScore(QUESTIONS, all('wrong'), NOW).score).toBe(0)
   })
 
   it('배점은 40, 15, 20, 25점이다', () => {
@@ -98,16 +98,16 @@ describe('estimateScore', () => {
 
   it('한 영역만 완벽하면 그 영역의 배점만 얻는다', () => {
     const ids = QUESTIONS.filter((q) => q.category === 'programming').map((q) => q.id)
-    expect(estimateScore(QUESTIONS, all('correct', ids)).score).toBe(40)
+    expect(estimateScore(QUESTIONS, all('correct', ids), NOW).score).toBe(40)
   })
 
   it('표본이 적으면 보수적으로 계산하고 많이 맞힐수록 오른다', () => {
     const ids = QUESTIONS.filter((q) => q.category === 'programming').map((q) => q.id)
     const rate = (n: number) =>
-      estimateScore(QUESTIONS, all('correct', ids.slice(0, n))).categories.programming.rate
+      estimateScore(QUESTIONS, all('correct', ids.slice(0, n)), NOW).categories.programming.rate
     expect(rate(1)).toBeLessThan(0.3)
     expect(rate(8)).toBeGreaterThan(rate(1))
-    expect(rate(24)).toBe(1)
+    expect(rate(ids.length)).toBe(1)
   })
 })
 

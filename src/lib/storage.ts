@@ -29,6 +29,8 @@ export interface AppState {
   mockExams: MockExamRecord[]
   flashcards: FlashcardMap
   studyPlan?: StudyPlan
+  /** 고정한 치트시트의 id */
+  pinnedSheets?: string[]
 }
 
 export interface ExportFile extends AppState {
@@ -47,6 +49,7 @@ export const emptyState = (): AppState => ({
   customQuestions: [],
   mockExams: [],
   flashcards: {},
+  pinnedSheets: [],
 })
 
 export const SUBCATEGORIES_BY_CATEGORY: Record<CategoryId, readonly Subcategory[]> = {
@@ -56,7 +59,7 @@ export const SUBCATEGORIES_BY_CATEGORY: Record<CategoryId, readonly Subcategory[
   'sw-engineering': ['design-pattern', 'testing', 'os-algo', 'sw-design'],
 }
 const CATEGORY_IDS = Object.keys(SUBCATEGORIES_BY_CATEGORY) as CategoryId[]
-const TYPES = ['code-trace', 'sql-output', 'calculation', 'short-answer']
+const TYPES = ['code-trace', 'sql-output', 'calculation', 'short-answer', 'essay']
 const MATCH_MODES = ['exact-multiline', 'case-insensitive', 'normalized-text', 'keyword-all']
 const LANGUAGES = ['c', 'java', 'python', 'sql']
 const RESULTS = ['correct', 'wrong', 'self-correct']
@@ -100,6 +103,15 @@ export function validateQuestion(value: unknown): string[] {
     'answers에는 비어 있지 않은 정답이 1개 이상 필요합니다',
   )
   check(isOneOf(q.matchMode, MATCH_MODES), 'matchMode 값이 올바르지 않습니다')
+  check(
+    q.type !== 'essay' || q.matchMode === 'keyword-all',
+    'essay 문제의 matchMode는 keyword-all이어야 합니다',
+  )
+  check(
+    q.rubricKeywords === undefined ||
+      (Array.isArray(q.rubricKeywords) && q.rubricKeywords.length > 0 && q.rubricKeywords.every(isText)),
+    'rubricKeywords는 비어 있지 않은 문자열 배열이어야 합니다',
+  )
   check(q.ordered === undefined || typeof q.ordered === 'boolean', 'ordered는 boolean이어야 합니다')
   check(
     Array.isArray(q.hints) && q.hints.length === 2 && q.hints.every(isText),
@@ -135,6 +147,13 @@ export function validateQuestion(value: unknown): string[] {
               lineCount !== undefined &&
               step.line <= lineCount))
         check(valid, `traceSteps[${i}] 형식이나 줄 번호가 올바르지 않습니다`)
+        const vars = isObj(step) ? step.vars : undefined
+        const varsOk =
+          vars === undefined ||
+          (isObj(vars) &&
+            Object.keys(vars).length > 0 &&
+            Object.entries(vars).every(([name, v]) => isText(name) && isText(v)))
+        check(varsOk, `traceSteps[${i}].vars는 비어 있지 않은 문자열의 모음이어야 합니다`)
       })
     }
   }
@@ -296,6 +315,14 @@ function inspect(data: Obj): Inspection {
   if (data.studyPlan !== undefined && accept('studyPlan', validateStudyPlan(data.studyPlan))) {
     state.studyPlan = data.studyPlan as StudyPlan
   }
+
+  if (data.pinnedSheets !== undefined) {
+    if (Array.isArray(data.pinnedSheets) && data.pinnedSheets.every(isId)) {
+      state.pinnedSheets = [...new Set(data.pinnedSheets)]
+    } else {
+      rejectList('pinnedSheets는 치트시트 id의 배열이어야 합니다')
+    }
+  }
   return { state, errors, rejected }
 }
 
@@ -335,6 +362,7 @@ export function serializeState(state: AppState, now: Date = new Date()): string 
     mockExams: state.mockExams,
     flashcards: state.flashcards,
     studyPlan: state.studyPlan,
+    pinnedSheets: state.pinnedSheets ?? [],
   }
   return JSON.stringify(file, null, 2)
 }
@@ -549,7 +577,7 @@ function mergeProgress(existing: QuestionProgress, next: QuestionProgress): Ques
 /**
  * 가져온 상태를 현재 상태에 합친다.
  * 커스텀 문제와 모의고사는 id가 같으면 가져온 쪽을 쓰고, 암기 카드는 최근에 평가한 쪽을 쓴다.
- * 학습 계획은 이 기기에 없을 때만 가져온다.
+ * 학습 계획은 이 기기에 없을 때만 가져오고, 고정한 치트시트는 양쪽을 모두 남긴다.
  */
 export function mergeStates(current: AppState, incoming: AppState): AppState {
   const progress: ProgressMap = { ...current.progress }
@@ -574,6 +602,7 @@ export function mergeStates(current: AppState, incoming: AppState): AppState {
     ),
     flashcards,
     ...(studyPlan ? { studyPlan } : {}),
+    pinnedSheets: [...new Set([...(current.pinnedSheets ?? []), ...(incoming.pinnedSheets ?? [])])],
   }
 }
 
@@ -596,6 +625,7 @@ export interface MergeSummary {
   cardsUpdated: number
   /** 이 기기에 학습 계획이 없어 가져온 계획을 쓰는지 여부 */
   planImported: boolean
+  pinsAdded: number
 }
 
 /** 병합하면 무엇이 바뀌는지 센다. 실제 병합 결과와 비교하므로 미리보기와 결과가 어긋나지 않는다. */
@@ -616,6 +646,7 @@ export function summarizeMerge(current: AppState, incoming: AppState): MergeSumm
     cardsAdded: 0,
     cardsUpdated: 0,
     planImported: !current.studyPlan && merged.studyPlan !== undefined,
+    pinsAdded: merged.pinnedSheets!.length - new Set(current.pinnedSheets).size,
   }
   for (const [id, after] of Object.entries(merged.progress)) {
     const before = current.progress[id]

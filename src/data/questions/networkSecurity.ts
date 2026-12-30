@@ -141,6 +141,50 @@ export const networkSecurityQuestions: Question[] = [
   },
   {
     ...common,
+    id: 'net-07',
+    subcategory: 'network',
+    type: 'short-answer',
+    difficulty: 2,
+    title: 'OSI 7계층의 장비와 프로토콜',
+    prompt: `다음은 OSI 7계층과 장비, 프로토콜을 연결한 것이다. ㉠~㉢에 들어갈 용어를 차례로 쓰시오.
+
+- 허브와 리피터는 신호를 증폭하고 전달하는 물리 계층의 장비이다.
+- 스위치와 브리지는 MAC 주소를 보고 프레임을 전달하는 ( ㉠ ) 계층의 장비이다.
+- ( ㉡ )는 IP 주소를 보고 최적 경로를 정하는 네트워크 계층의 장비이다.
+- TCP와 UDP는 ( ㉢ ) 계층의 프로토콜이고, 게이트웨이는 프로토콜이 다른 네트워크를 연결한다.`,
+    answers: [
+      '데이터 링크, 라우터, 전송',
+      '데이터 링크|data link|2계층|링크 계층, 라우터|router|L3 스위치, 전송|트랜스포트|transport|4계층',
+    ],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['ㄷㅇㅌ ㄹㅋ, ㄹㅇㅌ, ㅈㅅ', '1계층은 비트, 2계층은 프레임, 3계층은 패킷, 4계층은 세그먼트를 다룬다.'],
+    explanation:
+      '스위치와 브리지는 데이터 링크 계층(2계층)에서 MAC 주소로 프레임을 전달하고, 라우터는 네트워크 계층(3계층)에서 IP 주소로 경로를 정한다. TCP와 UDP는 포트 번호로 프로세스를 구분하는 전송 계층(4계층) 프로토콜이다. 게이트웨이는 전송 계층 이상, 주로 응용 계층까지 다루며 서로 다른 프로토콜을 변환한다.',
+    tags: ['OSI 7계층', '네트워크 장비', '라우팅'],
+  },
+  {
+    ...common,
+    id: 'net-08',
+    subcategory: 'network',
+    type: 'essay',
+    difficulty: 2,
+    title: 'TCP와 UDP의 차이',
+    prompt:
+      '전송 계층 프로토콜인 TCP와 UDP의 차이를 연결 방식, 신뢰성, 전송 속도의 관점에서 비교하여 서술하시오.',
+    answers: [
+      'TCP는 데이터를 보내기 전에 연결을 설정하는 연결형 프로토콜로, 순서 보장과 재전송으로 신뢰성을 제공한다. UDP는 연결을 설정하지 않는 비연결형 프로토콜로, 신뢰성은 낮지만 오버헤드가 적어 전송 속도가 빠르다.',
+      '연결형|연결 지향|연결 설정|연결을 설정|연결을 맺|3-way handshake, 비연결|비연결형|비연결성|비연결 지향|연결 없이|연결하지 않|연결을 설정하지 않|연결 설정 없이|연결을 맺지 않, 신뢰성|신뢰, 빠르|빠른|빨라|속도',
+    ],
+    rubricKeywords: ['TCP: 연결형', 'UDP: 비연결형', '신뢰성 차이', '전송 속도 차이'],
+    matchMode: 'keyword-all',
+    hints: ['ㅇㄱㅎ과 ㅂㅇㄱㅎ', 'TCP가 순서와 도착을 보장하려고 추가로 하는 일이 무엇인지, 그 대가가 무엇인지 연결한다.'],
+    explanation:
+      'TCP는 3-Way Handshake로 연결을 맺고 순서 번호, 확인 응답, 재전송, 흐름 제어, 혼잡 제어로 신뢰성을 확보한다. 그만큼 헤더(최소 20바이트)와 절차가 늘어난다. UDP는 이런 절차가 없고 헤더가 8바이트라서 빠르며, 실시간 스트리밍과 DNS 조회처럼 속도가 중요한 곳에 쓴다.',
+    tags: ['TCP', 'UDP'],
+  },
+  {
+    ...common,
     id: 'sec-01',
     subcategory: 'security',
     type: 'short-answer',
@@ -254,5 +298,48 @@ export const networkSecurityQuestions: Question[] = [
     explanation:
       'IPSec은 3계층 보안 프로토콜로 AH(인증 헤더), ESP(캡슐화 보안 페이로드), 키 교환을 위한 IKE로 구성된다. 전송 모드는 페이로드를, 터널 모드는 IP 패킷 전체를 보호한다. SSL/TLS는 전송 계층 위에서 웹 통신 등을 암호화하며 HTTPS에 쓰인다.',
     tags: ['IPSec', 'AH', 'ESP', 'TLS'],
+  },
+  {
+    ...common,
+    id: 'sec-07',
+    subcategory: 'security',
+    type: 'essay',
+    difficulty: 2,
+    title: 'SQL Injection의 원인과 방어',
+    prompt:
+      'SQL Injection 공격이 발생하는 원인을 서술하고, 이를 막는 방법을 입력값 처리와 쿼리 작성 방식의 관점에서 각각 한 가지씩 쓰시오.',
+    answers: [
+      '사용자의 입력값을 검증하지 않고 그대로 SQL문에 이어 붙이면, 공격자가 넣은 구문이 쿼리의 일부로 실행되어 발생한다. 입력값의 특수문자와 예약어를 검증하거나 필터링하고, Prepared Statement로 입력을 매개변수로 바인딩하여 방어한다.',
+      '입력, 쿼리|질의|SQL문|SQL 문|SQL 구문|SQL 명령|query, 검증|필터링|이스케이프|치환|화이트리스트, prepared statement|preparedstatement|프리페어드|준비된 문장|매개변수|파라미터|바인딩|바인드',
+    ],
+    rubricKeywords: ['사용자 입력값', 'SQL문(쿼리) 조작', '입력값 검증·필터링', 'Prepared Statement(매개변수화)'],
+    matchMode: 'keyword-all',
+    hints: ['ㅇㄹㄱ ㄱㅈ, P_______ S________', '입력이 데이터가 아니라 명령의 일부로 해석되는 순간을 떠올린다. 쿼리의 구조를 먼저 고정하면 막을 수 있다.'],
+    explanation:
+      "로그인 창에 ' OR '1'='1 같은 값을 넣으면 WHERE 조건이 항상 참이 되어 인증을 우회할 수 있다. 입력값 검증은 위험한 문자와 예약어를 걸러 내고, Prepared Statement는 쿼리 구조를 미리 정한 뒤 입력을 값으로만 다룬다. DB 계정에 최소 권한만 주고 오류 메시지를 숨기는 것도 피해를 줄인다.",
+    tags: ['SQL Injection', '입력값 검증'],
+  },
+  {
+    ...common,
+    id: 'sec-08',
+    subcategory: 'security',
+    type: 'short-answer',
+    difficulty: 2,
+    title: 'SSO, EAI, 형상관리 용어',
+    prompt: `다음 ㉠~㉢에 들어갈 용어를 차례로 쓰시오.
+
+- ( ㉠ ): 한 번의 인증으로 여러 시스템을 추가 로그인 없이 이용하게 하는 기술 (영문 약어)
+- ( ㉡ ): 기업의 여러 애플리케이션을 연계하는 EAI의 구축 유형 중, 중앙 시스템을 통해 데이터를 전달하는 중앙 집중형 방식. Point-to-Point보다 확장이 쉽지만 중앙에 장애가 나면 전체에 영향을 준다.
+- ( ㉢ ): 형상관리에서 정식으로 검토하고 합의한 산출물의 기준선. 이후의 변경은 공식 절차로만 할 수 있다.`,
+    answers: [
+      'SSO, Hub & Spoke, 베이스라인',
+      'SSO|single sign-on|싱글 사인온|통합 인증, hub & spoke|hub and spoke|hub spoke|허브 & 스포크|허브 앤 스포크|허브 앤드 스포크|허브 스포크, 베이스라인|베이스 라인|baseline|base line|기준선',
+    ],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['S__, H__ & S____, ㅂㅇㅅㄹㅇ', '㉡은 자전거 바퀴의 축과 바큇살을 떠올린다. ㉢은 변경을 통제하는 출발점이다.'],
+    explanation:
+      'SSO(Single Sign-On)는 통합 인증 기술이다. EAI의 구축 유형은 직접 연결하는 Point-to-Point, 중앙 허브를 두는 Hub & Spoke, 미들웨어 버스로 잇는 Message Bus(ESB), 그룹 안은 허브, 그룹 사이는 버스를 쓰는 Hybrid의 네 가지이다. 형상관리는 식별, 통제, 감사, 기록(보고) 순서로 이루어지며 베이스라인은 변경 통제의 기준이 된다.',
+    tags: ['SSO', 'EAI', '형상관리', '베이스라인'],
   },
 ]

@@ -5,6 +5,7 @@ export const TYPE_LABELS: Record<QuestionType, string> = {
   'sql-output': 'SQL 실행 결과',
   calculation: '계산',
   'short-answer': '단답',
+  essay: '약술형',
 }
 
 export const MATCH_MODE_LABELS: Record<MatchMode, string> = {

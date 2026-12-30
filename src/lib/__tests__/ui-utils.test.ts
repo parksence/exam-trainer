@@ -103,7 +103,7 @@ describe('buildPracticeList', () => {
     expect(ids({ mode: 'wrong' })).toEqual(['sql-01'])
     expect(ids({ mode: 'bookmark' })).toEqual(['sql-02', 'net-01'])
     expect(ids({ mode: 'custom' })).toEqual([])
-    expect(ids({ mode: 'all', category: 'sql-db', subcategory: 'sql' })).toHaveLength(6)
+    expect(ids({ mode: 'all', category: 'sql-db', subcategory: 'sql' })).toHaveLength(12)
     expect(ids({ mode: 'srs' })[0]).toBe('sql-01')
     expect(ids({ mode: 'srs' })).not.toContain('sql-02')
   })

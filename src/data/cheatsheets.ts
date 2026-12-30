@@ -14,6 +14,8 @@ export const CHEATSHEETS: Cheatsheet[] = [
           '정수끼리 나누면 소수점 아래를 버린다. 7 / 2는 3이다.',
           '포인터에 1을 더하면 주소가 자료형의 크기만큼 늘어난다.',
           '%s는 널 문자 앞까지 출력한다.',
+          'q[-1]은 *(q - 1)이고, 포인터끼리 빼면 원소 개수가 나온다.',
+          '공용체는 멤버가 메모리를 공유하고, 크기는 가장 큰 멤버를 따른다.',
         ],
       },
       {
@@ -23,6 +25,8 @@ export const CHEATSHEETS: Cheatsheet[] = [
           '부모 생성자가 자식 생성자보다 먼저 실행된다.',
           '문자열에서 ==는 참조, equals()는 내용을 비교한다.',
           'finally는 return이 있어도 실행된다.',
+          'Deque의 push, pop, peek, poll은 맨 앞, offer는 맨 뒤에서 일어난다.',
+          'start 바로 뒤에 join이 있으면 스레드가 하나씩 차례로 실행된다.',
         ],
       },
       {
@@ -31,6 +35,8 @@ export const CHEATSHEETS: Cheatsheet[] = [
           '슬라이싱의 끝 인덱스는 포함하지 않는다.',
           '기본인자로 쓴 리스트는 호출 사이에 공유된다.',
           'range(a, b, c)는 b 직전까지 c씩 이동한다.',
+          'yield는 값을 내보내고 멈췄다가 다음 next에서 이어진다.',
+          'super()로 부른 부모 메서드 안에서도 self는 실제 객체이다.',
           '리스트를 출력하면 대괄호와 쉼표, 문자열의 작은따옴표까지 나온다.',
         ],
       },
@@ -83,9 +89,25 @@ export const CHEATSHEETS: Cheatsheet[] = [
         ],
       },
       {
+        heading: '집합 연산과 순위 함수',
+        table: {
+          headers: ['구문', '동작', '예시 결과'],
+          rows: [
+            ['UNION', '합친 뒤 중복 제거', '{1, 2, 2}, {2, 3} → 1, 2, 3'],
+            ['UNION ALL', '중복 유지', '{1, 2, 2}, {2, 3} → 5행'],
+            ['INTERSECT', '양쪽에 모두 있는 행', '2'],
+            ['MINUS(EXCEPT)', '앞에만 있는 행', '1'],
+            ['ROW_NUMBER()', '동점도 다른 번호', '1, 2, 3, 4'],
+            ['RANK()', '동점 수만큼 건너뜀', '1, 1, 3, 4'],
+            ['DENSE_RANK()', '건너뛰지 않음', '1, 1, 2, 3'],
+          ],
+        },
+      },
+      {
         heading: '권한과 회복',
         items: [
           'GRANT 권한 ON 객체 TO 사용자, REVOKE 권한 ON 객체 FROM 사용자 형식이다.',
+          'ROLLBACK TO 저장점은 그 저장점 뒤의 변경만 취소한다.',
           'REDO는 commit된 작업을 다시 수행하고, UNDO는 commit되지 않은 작업을 취소한다.',
           '회복 기법에는 연기 갱신, 즉각 갱신, 그림자 페이징, 검사점 기법이 있다.',
         ],
@@ -130,6 +152,19 @@ export const CHEATSHEETS: Cheatsheet[] = [
             ['/28', '240', '16', '14'],
             ['/29', '248', '8', '6'],
             ['/30', '252', '4', '2'],
+          ],
+        },
+      },
+      {
+        heading: 'OSI 7계층',
+        table: {
+          headers: ['계층', '단위와 장비', '프로토콜'],
+          rows: [
+            ['5~7 세션·표현·응용', '데이터, 게이트웨이', 'HTTP, FTP, SMTP, DNS'],
+            ['4 전송', '세그먼트, L4 스위치', 'TCP, UDP'],
+            ['3 네트워크', '패킷, 라우터', 'IP, ICMP, OSPF'],
+            ['2 데이터 링크', '프레임, 스위치, 브리지', 'Ethernet, HDLC, PPP'],
+            ['1 물리', '비트, 허브, 리피터', 'RS-232C'],
           ],
         },
       },
@@ -179,11 +214,11 @@ export const CHEATSHEETS: Cheatsheet[] = [
         },
       },
       {
-        heading: '접근통제',
-        items: ['DAC은 소유자의 재량으로 권한을 준다.', 'MAC은 보안 등급을 비교하여 강제한다.', 'RBAC은 역할에 권한을 준다.'],
+        heading: '인증과 접근통제',
+        items: ['SSO는 한 번의 인증으로 여러 시스템을 이용하는 통합 인증이다.', 'DAC은 소유자의 재량으로 권한을 준다.', 'MAC은 보안 등급을 비교하여 강제한다.', 'RBAC은 역할에 권한을 준다.'],
       },
     ],
-    pitfalls: ['접근통제의 MAC과 네트워크의 MAC 주소는 다른 용어이다.', 'IPSec의 AH는 인증만, ESP는 암호화까지 제공한다.'],
+    pitfalls: ['SQL Injection은 입력값 검증과 Prepared Statement로 막는다.', '접근통제의 MAC과 네트워크의 MAC 주소는 다른 용어이다.', 'IPSec의 AH는 인증만, ESP는 암호화까지 제공한다.'],
   },
   {
     id: 'sheet-coupling-cohesion',
@@ -321,8 +356,8 @@ export const CHEATSHEETS: Cheatsheet[] = [
   {
     id: 'sheet-os',
     category: 'sw-engineering',
-    title: '페이지 교체와 스케줄링',
-    summary: '표를 그려 프레임과 시간 축을 한 칸씩 채운다.',
+    title: '운영체제와 시스템 통합',
+    summary: '계산 문제는 표를 그려 프레임과 시간 축을 한 칸씩 채운다.',
     sections: [
       {
         heading: '페이지 교체',
@@ -355,6 +390,37 @@ export const CHEATSHEETS: Cheatsheet[] = [
       {
         heading: '계산식',
         items: ['반환시간은 완료시간 - 도착시간이다.', '대기시간은 반환시간 - 실행시간이다.'],
+      },
+      {
+        heading: 'RAID',
+        table: {
+          headers: ['레벨', '저장 방식', '용량과 복구'],
+          rows: [
+            ['RAID 0', '스트라이핑(분산 저장)', '전체 용량, 복구 불가'],
+            ['RAID 1', '미러링(복제)', '절반 용량, 복제본으로 복구'],
+            ['RAID 5', '패리티 분산 저장, 3개 이상', 'n - 1개 용량, 1개 고장까지 복구'],
+          ],
+        },
+      },
+      {
+        heading: 'EAI 구축 유형',
+        table: {
+          headers: ['유형', '연결 방식'],
+          rows: [
+            ['Point-to-Point', '애플리케이션끼리 직접 연결'],
+            ['Hub & Spoke', '중앙 허브를 거치는 중앙 집중형'],
+            ['Message Bus(ESB)', '미들웨어 버스로 연결, 확장성이 좋음'],
+            ['Hybrid', '그룹 안은 Hub & Spoke, 그룹 사이는 Message Bus'],
+          ],
+        },
+      },
+      {
+        heading: '교착상태와 형상관리',
+        items: [
+          '교착상태의 필요조건은 상호 배제, 점유와 대기, 비선점, 환형 대기이다.',
+          '은행원 알고리즘은 교착상태 회피 기법이다.',
+          '형상관리는 식별, 통제, 감사, 기록(보고)으로 이루어지고, 베이스라인은 합의된 기준선이다.',
+        ],
       },
     ],
     pitfalls: ['처음에 빈 프레임을 채우는 것도 페이지 부재로 센다.', 'FIFO는 프레임을 늘려도 부재가 늘 수 있다. 이를 벨레이디의 모순이라고 한다.'],

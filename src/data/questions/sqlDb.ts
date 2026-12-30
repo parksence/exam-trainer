@@ -201,6 +201,206 @@ SELECT COUNT(*) FROM EMP
   },
   {
     ...common,
+    id: 'sql-07',
+    subcategory: 'sql',
+    type: 'sql-output',
+    difficulty: 2,
+    title: 'UNION과 UNION ALL',
+    prompt: `다음 두 테이블에 SQL문 2개를 차례로 실행한 결과를 이어서 쓰시오. ${OUTPUT_RULE}
+
+[T1]
+| A |
+|---|
+| 1 |
+| 2 |
+| 2 |
+| 3 |
+
+[T2]
+| A |
+|---|
+| 2 |
+| 3 |
+| 4 |`,
+    code: {
+      language: 'sql',
+      content: `SELECT A FROM T1
+ UNION
+SELECT A FROM T2
+ ORDER BY A DESC;
+
+SELECT COUNT(*), SUM(A)
+  FROM (SELECT A FROM T1
+         UNION ALL
+        SELECT A FROM T2) U;`,
+    },
+    answers: ['4\n3\n2\n1\n7 17'],
+    matchMode: 'exact-multiline',
+    hints: ['ALL이 붙으면 중복을 남긴다', 'UNION은 두 테이블 사이뿐 아니라 한 테이블 안의 중복도 없앤다. ORDER BY는 합친 결과 전체에 적용된다.'],
+    explanation:
+      'UNION은 합친 뒤 중복을 모두 제거하므로 T1 안에 두 번 있던 2도 한 번만 남아 4, 3, 2, 1이 된다. UNION ALL은 4행과 3행을 그대로 이어 붙이므로 7행이고 합은 8 + 9 = 17이다. 두 SELECT의 열 개수와 자료형은 서로 맞아야 한다.',
+    traceSteps: [
+      { line: 2, title: 'UNION', state: '{1, 2, 2, 3}과 {2, 3, 4} → {1, 2, 3, 4}', note: '중복 제거' },
+      { line: 4, title: '내림차순 정렬', state: '4, 3, 2, 1' },
+      { line: 8, title: 'UNION ALL', state: '1, 2, 2, 3, 2, 3, 4', note: '중복 유지, 7행' },
+      { line: 6, title: '집계', state: 'COUNT = 7, SUM = 17' },
+    ],
+    tags: ['UNION', 'UNION ALL', '집합 연산'],
+  },
+  {
+    ...common,
+    id: 'sql-08',
+    subcategory: 'sql',
+    type: 'sql-output',
+    difficulty: 3,
+    title: 'SAVEPOINT와 부분 ROLLBACK',
+    prompt: `다음 ACCT 테이블에서 자동 커밋을 끄고 SQL문을 차례로 실행했을 때 마지막 SELECT문의 결과를 쓰시오. ${OUTPUT_RULE}
+
+[ACCT]
+| ID | BAL |
+|----|-----|
+| 1  | 100 |
+| 2  | 200 |
+| 3  | 300 |`,
+    code: {
+      language: 'sql',
+      content: `INSERT INTO ACCT VALUES (4, 400);
+UPDATE ACCT SET BAL = BAL + 50 WHERE ID <= 2;
+SAVEPOINT SP1;
+DELETE FROM ACCT WHERE BAL >= 300;
+UPDATE ACCT SET BAL = 0 WHERE ID = 1;
+ROLLBACK TO SAVEPOINT SP1;
+DELETE FROM ACCT WHERE BAL = 250;
+COMMIT;
+SELECT ID, BAL FROM ACCT ORDER BY ID;`,
+    },
+    answers: ['1 150\n3 300\n4 400'],
+    matchMode: 'exact-multiline',
+    hints: ['저장점 이후의 변경만 취소된다', 'SAVEPOINT를 만들 때의 테이블을 그대로 적어 두고, ROLLBACK을 만나면 그 상태로 돌아간다.'],
+    explanation:
+      'SP1을 만들 때의 내용은 (1, 150), (2, 250), (3, 300), (4, 400)이다. 그 뒤의 DELETE와 UPDATE는 ROLLBACK TO SAVEPOINT로 취소되지만 저장점 이전의 INSERT와 UPDATE는 그대로 남는다. 이어서 잔액이 250인 2번 행을 지우고 COMMIT하면 세 행이 남는다.',
+    traceSteps: [
+      { line: 1, title: 'INSERT', state: '(1, 100), (2, 200), (3, 300), (4, 400)' },
+      { line: 2, title: 'UPDATE', state: '(1, 150), (2, 250), (3, 300), (4, 400)' },
+      { line: 3, title: 'SAVEPOINT', state: '이 상태를 SP1로 기억' },
+      { line: 5, title: 'DELETE와 UPDATE', state: '(1, 0), (2, 250)' },
+      { line: 6, title: 'ROLLBACK TO SAVEPOINT', state: '(1, 150), (2, 250), (3, 300), (4, 400)', note: 'SP1 이후만 취소' },
+      { line: 7, title: 'DELETE', state: '(1, 150), (3, 300), (4, 400)' },
+    ],
+    tags: ['DML', 'ROLLBACK', 'SAVEPOINT', '트랜잭션'],
+  },
+  {
+    ...common,
+    id: 'sql-09',
+    subcategory: 'sql',
+    type: 'sql-output',
+    difficulty: 3,
+    title: '윈도 함수의 순위 비교',
+    prompt: `다음 EMP 테이블에 SQL문을 실행한 결과를 쓰시오. ${OUTPUT_RULE}
+
+[EMP]
+| NAME | SAL |
+|------|-----|
+| A    | 500 |
+| B    | 700 |
+| C    | 500 |
+| D    | 300 |
+| E    | 700 |`,
+    code: {
+      language: 'sql',
+      content: `SELECT NAME,
+       ROW_NUMBER() OVER (ORDER BY SAL DESC, NAME) AS RN,
+       RANK()       OVER (ORDER BY SAL DESC) AS RK,
+       DENSE_RANK() OVER (ORDER BY SAL DESC) AS DR
+  FROM EMP
+ ORDER BY RN;`,
+    },
+    answers: ['B 1 1 1\nE 2 1 1\nA 3 3 2\nC 4 3 2\nD 5 5 3'],
+    matchMode: 'exact-multiline',
+    hints: ['동점 다음 순위를 건너뛰는지 확인', '급여를 700, 700, 500, 500, 300으로 줄 세운 뒤 세 가지 순위를 한 열씩 채운다.'],
+    explanation:
+      'ROW_NUMBER는 동점이어도 1부터 5까지 서로 다른 번호를 붙인다. RANK는 동점에 같은 순위를 주고 그 수만큼 건너뛰어 1, 1, 3, 3, 5가 된다. DENSE_RANK는 건너뛰지 않아 1, 1, 2, 2, 3이 된다.',
+    traceSteps: [
+      { line: 6, title: '급여와 이름으로 정렬', state: 'B 700, E 700, A 500, C 500, D 300' },
+      { line: 2, title: 'ROW_NUMBER', state: '1, 2, 3, 4, 5', note: '동점도 다른 번호' },
+      { line: 3, title: 'RANK', state: '1, 1, 3, 3, 5', note: '동점 수만큼 건너뜀' },
+      { line: 4, title: 'DENSE_RANK', state: '1, 1, 2, 2, 3', note: '건너뛰지 않음' },
+    ],
+    tags: ['윈도 함수', 'RANK', 'DENSE_RANK', 'ROW_NUMBER'],
+  },
+  {
+    ...common,
+    id: 'sql-10',
+    subcategory: 'sql',
+    type: 'short-answer',
+    difficulty: 2,
+    title: 'CREATE TABLE의 제약조건',
+    prompt: `다음 조건에 맞는 테이블을 만들려고 한다. ㉠~㉣에 들어갈 키워드를 차례로 쓰시오.
+
+- ENO는 각 사원을 유일하게 식별하며 NULL이 될 수 없다.
+- SAL에는 0보다 큰 값만 저장할 수 있다.
+- DNO는 DEPT 테이블의 DNO를 참조하고, 참조하던 부서가 삭제되면 NULL로 바뀐다.`,
+    code: {
+      language: 'sql',
+      content: `CREATE TABLE EMP (
+  ENO INT ( ㉠ ),
+  SAL INT ( ㉡ ) (SAL > 0),
+  DNO INT,
+  FOREIGN KEY (DNO) ( ㉢ ) DEPT(DNO)
+    ON DELETE ( ㉣ )
+);`,
+    },
+    answers: ['PRIMARY KEY, CHECK, REFERENCES, SET NULL'],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['P______ K__, C____, R_________, S__ N___', '㉣에 CASCADE를 쓰면 사원 행까지 함께 삭제된다. 조건은 값만 비우는 것이다.'],
+    explanation:
+      'PRIMARY KEY는 중복과 NULL을 모두 막고, CHECK는 괄호 안의 조건을 만족하는 값만 받는다. 외래키는 FOREIGN KEY (열) REFERENCES 테이블(열) 형식으로 쓴다. ON DELETE SET NULL은 부모 행이 삭제될 때 외래키를 NULL로 바꾸고, CASCADE는 자식 행도 삭제하며, 아무것도 쓰지 않으면 삭제가 거부된다.',
+    tags: ['CREATE TABLE', '제약조건', '외래키'],
+  },
+  {
+    ...common,
+    id: 'sql-11',
+    subcategory: 'sql',
+    type: 'short-answer',
+    difficulty: 2,
+    title: '조건부 UPDATE문 작성',
+    prompt:
+      "EMP 테이블에서 부서(DEPT)가 'IT'이고 급여(SAL)가 500 미만인 사원의 급여를 300만큼 올리는 SQL문을 작성하시오. (조건은 지문에 나온 순서대로 AND로 연결)",
+    answers: [
+      "UPDATE EMP SET SAL = SAL + 300 WHERE DEPT = 'IT' AND SAL < 500;",
+      "UPDATE EMP SET SAL = 300 + SAL WHERE DEPT = 'IT' AND SAL < 500;",
+      "UPDATE EMP SET SAL += 300 WHERE DEPT = 'IT' AND SAL < 500;",
+      "UPDATE EMP SET SAL = SAL + 300 WHERE SAL < 500 AND DEPT = 'IT';",
+      "UPDATE EMP SET SAL = 300 + SAL WHERE SAL < 500 AND DEPT = 'IT';",
+    ],
+    matchMode: 'normalized-text',
+    hints: ['UPDATE, SET, WHERE', 'UPDATE 테이블 SET 열 = 새 값 WHERE 조건 형식이다. 새 값은 지금 급여를 이용해 계산한다.'],
+    explanation:
+      "UPDATE는 SET에 바꿀 열과 값을, WHERE에 대상 행의 조건을 적는다. SET SAL = 300으로 쓰면 급여가 300으로 덮어써지므로 SAL + 300처럼 현재 값을 이용해야 한다. WHERE를 빠뜨리면 모든 행이 바뀐다. 여러 열을 바꿀 때는 AND가 아니라 쉼표로 구분한다.",
+    tags: ['UPDATE', 'DML', 'WHERE'],
+  },
+  {
+    ...common,
+    id: 'sql-12',
+    subcategory: 'sql',
+    type: 'short-answer',
+    difficulty: 2,
+    title: 'GROUP BY와 HAVING 조건 작성',
+    prompt:
+      'EMP 테이블에서 부서(DEPT)별로 묶어 평균 급여(SAL)가 400 이상인 부서의 DEPT와 사원 수를 차례로 조회하는 SQL문을 작성하시오. (사원 수는 COUNT(*)로 구하고, 별칭과 정렬은 사용하지 않음)',
+    answers: [
+      'SELECT DEPT, COUNT(*) FROM EMP GROUP BY DEPT HAVING AVG(SAL) >= 400;',
+      'SELECT DEPT, COUNT(*) FROM EMP GROUP BY DEPT HAVING 400 <= AVG(SAL);',
+    ],
+    matchMode: 'normalized-text',
+    hints: ['그룹에 대한 조건은 WHERE가 아니다', 'SELECT, FROM, GROUP BY 다음에 집계 함수를 쓴 조건을 붙인다. 이상은 같은 값도 포함한다.'],
+    explanation:
+      'WHERE는 그룹을 만들기 전에 행을 고르므로 집계 함수를 쓸 수 없다. 평균처럼 그룹 전체를 계산해야 하는 조건은 GROUP BY 뒤의 HAVING에 적는다. SELECT에는 GROUP BY에 쓴 열과 집계 함수만 쓰는 것이 표준이다.',
+    tags: ['GROUP BY', 'HAVING', '집계 함수'],
+  },
+  {
+    ...common,
     id: 'db-01',
     subcategory: 'db-theory',
     type: 'short-answer',
@@ -335,5 +535,45 @@ SELECT COUNT(*) FROM EMP
     explanation:
       '후보키 중 하나를 기본키로 정하면 나머지는 대체키가 된다. 슈퍼키는 튜플을 유일하게 식별하기만 하면 되므로 필요 없는 속성이 섞여 있어도 된다. 외래키는 다른 릴레이션의 기본키를 참조하는 속성이다.',
     tags: ['키', '대체키', '슈퍼키'],
+  },
+  {
+    ...common,
+    id: 'db-07',
+    subcategory: 'db-theory',
+    type: 'essay',
+    difficulty: 2,
+    title: '정규화의 목적과 이상 현상',
+    prompt:
+      '데이터베이스 정규화를 하는 목적을 서술하시오. 정규화하지 않은 릴레이션에서 생기는 이상 현상 세 가지와 정규화가 릴레이션을 어떻게 바꾸는지를 포함할 것.',
+    answers: [
+      '정규화는 데이터 중복을 최소화하여 삽입 이상, 삭제 이상, 갱신 이상을 막기 위해 수행한다. 이를 위해 함수 종속을 기준으로 하나의 릴레이션을 여러 개의 작은 릴레이션으로 무손실 분해한다.',
+      '중복, 삽입, 삭제, 갱신|수정, 분해|분리|쪼개|쪼갠|나누|나눈|나눠',
+    ],
+    rubricKeywords: ['데이터 중복 최소화', '삽입 이상', '삭제 이상', '갱신 이상', '릴레이션 분해'],
+    matchMode: 'keyword-all',
+    hints: ['ㅈㅂ, ㅅㅇ·ㅅㅈ·ㄱㅅ 이상, ㅂㅎ', '원인(같은 데이터가 여러 번 저장됨), 결과(세 가지 이상), 해결 방법의 순서로 문장을 이어 본다.'],
+    explanation:
+      '삽입 이상은 필요 없는 값까지 함께 넣어야 하는 현상, 삭제 이상은 한 튜플을 지울 때 필요한 정보까지 사라지는 현상, 갱신 이상은 중복된 값 중 일부만 바뀌어 내용이 어긋나는 현상이다. 모두 중복 때문에 생기며, 정규화는 종속성을 기준으로 릴레이션을 나눠 이를 줄인다. 대신 조인이 늘어나 조회 성능이 떨어질 수 있다.',
+    tags: ['정규화', '이상 현상'],
+  },
+  {
+    ...common,
+    id: 'db-08',
+    subcategory: 'db-theory',
+    type: 'essay',
+    difficulty: 3,
+    title: '트랜잭션의 ACID와 회복',
+    prompt:
+      '트랜잭션의 특성 중 원자성과 지속성의 의미를 각각 서술하고, 장애가 발생했을 때 DBMS가 로그를 이용해 두 특성을 지키는 방법을 REDO와 UNDO로 설명하시오.',
+    answers: [
+      '원자성은 트랜잭션의 연산이 모두 반영되거나 전혀 반영되지 않아야 한다는 특성이고, 지속성은 완료된 트랜잭션의 결과가 장애가 나도 영구히 남아야 한다는 특성이다. 장애가 발생하면 로그를 보고 커밋하지 않은 트랜잭션은 UNDO로 취소하여 원자성을, 커밋한 트랜잭션은 REDO로 다시 수행하여 지속성을 지킨다.',
+      '모두|전부|all or nothing, 영구|영속|보존|유지|남아|사라지지, 취소|되돌|롤백|rollback|철회, 다시 수행|재수행|재실행|다시 실행|다시 반영|다시 적용',
+    ],
+    rubricKeywords: ['원자성: 모두 반영하거나 반영하지 않음', '지속성: 결과를 영구히 보존', 'UNDO: 변경 취소', 'REDO: 다시 수행'],
+    matchMode: 'keyword-all',
+    hints: ['커밋 여부로 나눈다', '커밋하지 않은 작업이 남으면 어느 특성이 깨지는지, 커밋한 작업이 사라지면 어느 특성이 깨지는지 생각한다.'],
+    explanation:
+      '커밋하지 않은 변경이 디스크에 남으면 일부만 반영된 상태가 되므로 UNDO로 되돌려 원자성을 지킨다. 커밋했지만 디스크에 아직 쓰지 못한 변경은 REDO로 다시 적용하여 지속성을 지킨다. 나머지 특성인 일관성은 실행 전후의 데이터가 제약을 만족하는 것, 격리성은 동시에 실행되는 트랜잭션이 서로 끼어들지 못하는 것이다.',
+    tags: ['트랜잭션', 'ACID', '회복', 'REDO', 'UNDO'],
   },
 ]

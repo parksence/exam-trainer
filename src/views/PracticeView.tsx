@@ -1,6 +1,8 @@
-import { Bookmark, Check, ChevronLeft, ChevronRight, Lightbulb, RefreshCw, Undo2, X } from 'lucide-react'
+import { Bookmark, Check, ChevronLeft, ChevronRight, Footprints, Lightbulb, RefreshCw, Undo2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AnswerCompare, AnswerInput, Explanation, QuestionBadges, QuestionSplit } from '../components/question.tsx'
+import type { LineMark } from '../components/CodeBlock.tsx'
+import { TracePractice } from '../components/TracePractice.tsx'
 import { goalText } from '../components/StudyPlanBar.tsx'
 import {
   Badge,
@@ -22,6 +24,7 @@ import { gradeAnswer, type GradeResult } from '../lib/grading.ts'
 import { buildPracticeList, type PracticeFilters, type PracticeMode } from '../lib/practice.ts'
 import { loadPracticeSession, saveDraft, savePosition } from '../lib/practiceSession.ts'
 import { buildDailySession } from '../lib/srs.ts'
+import { varSteps } from '../lib/trace.ts'
 import type { Question, QuestionProgress } from '../types/exam.ts'
 
 const MODES: ReadonlyArray<SegmentOption<PracticeMode>> = [
@@ -40,9 +43,13 @@ const EMPTY_MESSAGES: Record<PracticeMode, string> = {
   custom: '직접 만든 문제가 없습니다. 내 문제 화면에서 추가할 수 있습니다.',
 }
 
-/** 영역이나 난이도를 따로 고르지 않은 스마트 복습에만 하루 목표를 적용한다. */
+/** 영역이나 난이도, 개념을 따로 고르지 않은 스마트 복습에만 하루 목표를 적용한다. */
 const isDaily = (f: PracticeFilters) =>
-  f.mode === 'srs' && f.category === 'all' && f.subcategory === 'all' && f.difficulty === 0
+  f.mode === 'srs' &&
+  f.category === 'all' &&
+  f.subcategory === 'all' &&
+  f.difficulty === 0 &&
+  f.tag === undefined
 
 type Outcome = 'correct' | 'wrong' | 'self-correct'
 
@@ -202,6 +209,20 @@ export function PracticeView({
             </option>
           ))}
         </Select>
+        {filters.tag !== undefined && (
+          <button
+            type="button"
+            aria-label={`개념 필터 ${filters.tag} 해제`}
+            onClick={() => rebuild({ ...filters, tag: undefined })}
+            className={cx(
+              'col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-accent-soft px-3 text-sm font-semibold text-accent',
+              CONTROL_SIZE,
+            )}
+          >
+            개념: {filters.tag}
+            <X size={16} aria-hidden />
+          </button>
+        )}
       </div>
 
       {isDaily(filters) && (
@@ -318,7 +339,9 @@ function PracticeCard({
   const [undoable, setUndoable] = useState(false)
   const [undone, setUndone] = useState(false)
   const [before, setBefore] = useState<QuestionProgress>()
-  const [activeLine, setActiveLine] = useState<number>()
+  const [mark, setMark] = useState<LineMark>()
+  const [tracing, setTracing] = useState(false)
+  const canTrace = varSteps(question).length > 0
   const resultRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
 
@@ -410,7 +433,7 @@ function PracticeCard({
         </Button>
       </header>
 
-      <QuestionSplit question={question} activeLine={activeLine}>
+      <QuestionSplit question={question} mark={mark}>
         {result === null ? (
           <>
             <AnswerInput
@@ -439,6 +462,12 @@ function PracticeCard({
                   힌트 {hintCount + 1} 보기
                 </Button>
               )}
+              {canTrace && (
+                <Button aria-expanded={tracing} onClick={() => setTracing(!tracing)}>
+                  <Footprints size={16} aria-hidden />
+                  직접 추적 연습
+                </Button>
+              )}
               <Button variant="ghost" onClick={giveUp}>
                 모르겠어요
               </Button>
@@ -456,6 +485,7 @@ function PracticeCard({
                 ))}
               </ol>
             )}
+            {tracing && <TracePractice question={question} beforeSubmit onMarkChange={setMark} />}
           </>
         ) : (
           <>
@@ -510,7 +540,7 @@ function PracticeCard({
             <Explanation
               question={question}
               wrong={!passed}
-              onActiveLineChange={setActiveLine}
+              onMarkChange={setMark}
             />
             <NoteField
               key={progress?.note ?? ''}

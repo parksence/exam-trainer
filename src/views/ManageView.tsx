@@ -214,6 +214,7 @@ function describeMerge(current: AppState, incoming: AppState): string[] {
       ['추가', s.cardsAdded],
       ['갱신', s.cardsUpdated],
     ]),
+    ...(s.pinsAdded > 0 ? [`고정한 치트시트: 추가 ${s.pinsAdded}개`] : []),
     ...(incoming.studyPlan
       ? [`학습 계획: ${s.planImported ? '백업의 시험일과 하루 목표를 가져옴' : '지금 설정 유지'}`]
       : []),
@@ -264,7 +265,7 @@ function BackupSection({ store }: { store: ExamStore }) {
       <h2 className="mb-2 px-1 text-[15px] font-bold">데이터 백업과 복원</h2>
       <Panel className="space-y-3">
         <p className="text-sm text-sub">
-          풀이 기록, 메모, 모의고사 기록, 나만의 문제가 백업됩니다. 암기 카드 숙지 상태와 학습 계획까지
+          풀이 기록, 메모, 모의고사 기록, 나만의 문제가 백업됩니다. 암기 카드 숙지 상태와 학습 계획, 고정한 치트시트까지
           함께 백업됩니다.
         </p>
         <p className="text-sm font-medium tabular-nums">

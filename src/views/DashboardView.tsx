@@ -8,6 +8,7 @@ import type { ExamStore } from '../hooks/useExamStore.ts'
 import { formatDateTime, formatDuration } from '../lib/format.ts'
 import { buildPracticeList, DEFAULT_FILTERS, type PracticeFilters } from '../lib/practice.ts'
 import { buildDailySession, buildReviewQueue, PASS_SCORE, type ScoreEstimate } from '../lib/srs.ts'
+import { analyzeWeakTags } from '../lib/tags.ts'
 import type { CategoryId } from '../types/exam.ts'
 
 function QuickAction({
@@ -57,6 +58,9 @@ function QuickAction({
   )
 }
 
+/** 이 숙련도에 못 미치는 개념만 약점으로 보여 준다. */
+const WEAK_RATE = 0.8
+
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0 rounded-xl bg-sunken px-3 py-2 sm:min-w-28">
@@ -87,6 +91,9 @@ export function DashboardView({
   const wrong = buildPracticeList(store.questions, progress, { ...DEFAULT_FILTERS, mode: 'wrong' }).length
   const history = [...mockExams].sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt))
   const last = history[0]
+
+  const attempted = Object.values(progress).some((p) => p.attempts > 0)
+  const weakTags = analyzeWeakTags(store.questions, progress).filter((t) => t.rate < WEAK_RATE)
 
   // 예상 정답률이 같으면 배점이 큰 영역을 먼저 권한다.
   const weakest = CATEGORIES.map((c) => c.id).reduce<CategoryId>((worst, id) => {
@@ -220,6 +227,45 @@ export function DashboardView({
           })}
         </div>
       </section>
+
+      {attempted && (
+        <section>
+          <h2 className="mb-2 px-1 text-[15px] font-bold">세부 약점 개념</h2>
+          <Panel>
+            {weakTags.length === 0 ? (
+              <p className="text-sm text-muted">지금까지 푼 개념에는 뚜렷한 약점이 없습니다.</p>
+            ) : (
+              <>
+                <ul className="flex flex-wrap gap-2">
+                  {weakTags.map((t) => (
+                    <li key={t.tag}>
+                      <button
+                        type="button"
+                        aria-label={`${t.label} 문제 ${t.total}개 풀기, 숙련도 ${Math.round(t.rate * 100)}%`}
+                        onClick={() => onPractice({ ...DEFAULT_FILTERS, mode: 'all', tag: t.label })}
+                        className={cx(
+                          'inline-flex min-h-11 items-center gap-2 rounded-full px-3.5 text-sm font-semibold transition-colors md:min-h-9',
+                          t.rate < 0.5
+                            ? 'bg-bad-soft text-bad hover:inset-ring hover:inset-ring-bad-fill/40'
+                            : 'bg-warn-soft text-warn hover:inset-ring hover:inset-ring-warn-fill/40',
+                        )}
+                      >
+                        {t.label}
+                        <span className="text-xs font-medium tabular-nums">
+                          {Math.round(t.rate * 100)}% · {t.attempted}/{t.total}문항
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2.5 text-xs text-muted">
+                  풀어 본 문제의 숙련도가 낮은 순서입니다. 복습할 때를 넘기면 숙련도가 조금씩 내려갑니다.
+                </p>
+              </>
+            )}
+          </Panel>
+        </section>
+      )}
 
       <section>
         <h2 className="mb-2 px-1 text-[15px] font-bold">최근 모의고사</h2>

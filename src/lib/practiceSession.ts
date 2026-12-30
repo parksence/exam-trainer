@@ -25,9 +25,16 @@ function parseFilters(value: unknown): PracticeFilters {
     MODES.includes(f.mode) &&
     (f.category === 'all' || categories.includes(f.category)) &&
     (f.subcategory === 'all' || subcategories.includes(f.subcategory)) &&
-    [0, 1, 2, 3].includes(f.difficulty)
+    [0, 1, 2, 3].includes(f.difficulty) &&
+    (f.tag === undefined || (typeof f.tag === 'string' && f.tag.trim() !== ''))
   return valid
-    ? { mode: f.mode, category: f.category, subcategory: f.subcategory, difficulty: f.difficulty }
+    ? {
+        mode: f.mode,
+        category: f.category,
+        subcategory: f.subcategory,
+        difficulty: f.difficulty,
+        ...(f.tag === undefined ? {} : { tag: f.tag }),
+      }
     : DEFAULT_FILTERS
 }
 

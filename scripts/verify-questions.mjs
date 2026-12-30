@@ -1,58 +1,64 @@
 // 문제 은행 검증: 코드 문제는 실제로 컴파일·실행하고, SQL과 계산 문제는 독립적으로 다시 계산한다.
 // Node의 TypeScript 타입 제거 기능으로 src의 .ts 파일을 직접 불러온다 (Node 22.18 이상).
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { CHEATSHEETS } from '../src/data/cheatsheets.ts'
 import { FLASHCARDS } from '../src/data/flashcards.ts'
 import { CATEGORIES, QUESTIONS } from '../src/data/questions/index.ts'
-import { gradeAnswer } from '../src/lib/grading.ts'
+import { evaluateRubric, gradeAnswer, parseKeywordGroups } from '../src/lib/grading.ts'
 import { SUBCATEGORIES_BY_CATEGORY, validateQuestion } from '../src/lib/storage.ts'
-import { computeCalculations, runSql, SQL_FIXTURES } from './reference-answers.mjs'
+import { varSteps } from '../src/lib/trace.ts'
+import { computeCalculations, runSql, SQL_FIXTURES, SQL_WRITING_CHECKS } from './reference-answers.mjs'
 
 const errors = []
 const fail = (where, message) => errors.push(`${where}: ${message}`)
 
 // ---------- 1. 코드 문제 실행 ----------
 
-const EXPECTED_CODE = { c: 8, java: 8, python: 8 }
+const MIN_CODE = { c: 8, java: 8, python: 8 }
+/** 변수 값을 직접 채우며 추적할 수 있는 문제의 언어별 최소 개수 */
+const MIN_TRACED = 4
 
-function run(command, args, cwd) {
-  return execFileSync(command, args, {
-    cwd,
-    encoding: 'utf8',
-    timeout: 60_000,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
+const execute = promisify(execFile)
+
+async function run(command, args, cwd) {
+  const { stdout } = await execute(command, args, { cwd, encoding: 'utf8', timeout: 60_000 })
+  return stdout
 }
 
 /** clang을 먼저 쓰고, 없으면 gcc나 cc로 대신한다. */
-const C_COMPILER = ['clang', 'gcc', 'cc'].find((command) => {
-  try {
-    run(command, ['--version'])
-    return true
-  } catch {
-    return false
+async function findCompiler() {
+  for (const command of ['clang', 'gcc', 'cc']) {
+    try {
+      await run(command, ['--version'])
+      return command
+    } catch {
+      // 다음 후보를 찾는다.
+    }
   }
-})
+  return undefined
+}
+const C_COMPILER = await findCompiler()
 
 const RUNNERS = {
-  c(dir, source) {
+  async c(dir, source) {
     writeFileSync(join(dir, 'main.c'), source)
     if (!C_COMPILER) throw new Error('C 컴파일러(clang, gcc, cc)를 찾지 못했습니다')
     // 경고는 오류로, 정의되지 않은 동작과 메모리 오류는 실행 중단으로 처리한다.
     // break가 빠진 switch는 출제 의도이므로 gcc의 -Wextra에 든 fallthrough 경고만 끈다.
-    run(C_COMPILER, ['-std=c11', '-Wall', '-Wextra', '-Werror', '-Wno-implicit-fallthrough', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', 'main.c', '-o', 'main'], dir)
+    await run(C_COMPILER, ['-std=c11', '-Wall', '-Wextra', '-Werror', '-Wno-implicit-fallthrough', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', 'main.c', '-o', 'main'], dir)
     return run(join(dir, 'main'), [], dir)
   },
-  java(dir, source) {
+  async java(dir, source) {
     writeFileSync(join(dir, 'Main.java'), source)
     // 인스턴스로 static 메서드를 호출하는 것은 출제 의도이므로 static 경고만 끈다.
-    run('javac', ['-encoding', 'UTF-8', '-Xlint:all,-static', '-Werror', 'Main.java'], dir)
+    await run('javac', ['-encoding', 'UTF-8', '-Xlint:all,-static', '-Werror', 'Main.java'], dir)
     return run('java', ['-Dstdout.encoding=UTF-8', '-cp', dir, 'Main'], dir)
   },
-  python(dir, source) {
+  async python(dir, source) {
     writeFileSync(join(dir, 'main.py'), source)
     return run('python3', ['-W', 'error', 'main.py'], dir)
   },
@@ -67,38 +73,48 @@ const REQUIRED_SNIPPETS = {
 const codeQuestions = QUESTIONS.filter((q) => q.type === 'code-trace')
 const passed = { c: 0, java: 0, python: 0 }
 const root = mkdtempSync(join(tmpdir(), 'verify-questions-'))
-try {
-  for (const q of codeQuestions) {
-    const language = q.code?.language
-    const runner = RUNNERS[language]
-    if (!runner || language !== q.subcategory) {
-      fail(q.id, `실행할 수 없는 언어이거나 subcategory와 다릅니다 (${language})`)
-      continue
-    }
-    for (const snippet of REQUIRED_SNIPPETS[language]) {
-      if (!q.code.content.includes(snippet)) fail(q.id, `코드에 "${snippet}"가 없습니다`)
-    }
-    const dir = join(root, q.id)
-    mkdirSync(dir)
-    try {
-      // 프로그램 끝의 줄바꿈 하나만 제외하고 글자 단위로 비교한다.
-      const stdout = runner(dir, `${q.code.content}\n`).replace(/\n$/, '')
-      if (stdout === q.answers[0]) {
-        passed[language] += 1
-        console.log(`  통과 ${q.id}`)
-      } else {
-        fail(q.id, `출력 불일치\n    실제: ${JSON.stringify(stdout)}\n    정답: ${JSON.stringify(q.answers[0])}`)
-      }
-    } catch (error) {
-      fail(q.id, `컴파일 또는 실행 실패\n${error.stderr || error.message}`)
-    }
+
+async function verifyCode(q) {
+  const language = q.code?.language
+  const runner = RUNNERS[language]
+  if (!runner || language !== q.subcategory) {
+    fail(q.id, `실행할 수 없는 언어이거나 subcategory와 다릅니다 (${language})`)
+    return
   }
+  for (const snippet of REQUIRED_SNIPPETS[language]) {
+    if (!q.code.content.includes(snippet)) fail(q.id, `코드에 "${snippet}"가 없습니다`)
+  }
+  const dir = join(root, q.id)
+  mkdirSync(dir)
+  try {
+    // 프로그램 끝의 줄바꿈 하나만 제외하고 글자 단위로 비교한다.
+    const stdout = (await runner(dir, `${q.code.content}\n`)).replace(/\n$/, '')
+    if (stdout === q.answers[0]) {
+      passed[language] += 1
+      console.log(`  통과 ${q.id}`)
+    } else {
+      fail(q.id, `출력 불일치\n    실제: ${JSON.stringify(stdout)}\n    정답: ${JSON.stringify(q.answers[0])}`)
+    }
+  } catch (error) {
+    fail(q.id, `컴파일 또는 실행 실패\n${error.stderr || error.message}`)
+  }
+}
+
+try {
+  // 문제끼리 서로 영향을 주지 않으므로 몇 개씩 동시에 실행한다.
+  const pending = [...codeQuestions]
+  const worker = async () => {
+    while (pending.length > 0) await verifyCode(pending.shift())
+  }
+  await Promise.all(Array.from({ length: Math.min(4, availableParallelism()) }, worker))
 } finally {
   rmSync(root, { recursive: true, force: true })
 }
-for (const [language, count] of Object.entries(EXPECTED_CODE)) {
+for (const [language, count] of Object.entries(MIN_CODE)) {
   const actual = codeQuestions.filter((q) => q.subcategory === language).length
-  if (actual !== count) fail(language, `코드 문제 수 ${actual}개 (기대 ${count}개)`)
+  if (actual < count) fail(language, `코드 문제 수 ${actual}개 (최소 ${count}개)`)
+  const traced = codeQuestions.filter((q) => q.subcategory === language && varSteps(q).length > 0).length
+  if (traced < MIN_TRACED) fail(language, `직접 추적할 수 있는 문제가 ${traced}개입니다 (최소 ${MIN_TRACED}개)`)
 }
 
 // ---------- 2. SQL 실행 결과와 계산 문제 ----------
@@ -120,6 +136,18 @@ for (const q of sqlQuestions) {
   }
 }
 
+let writingPassed = 0
+const writingChecks = Object.entries(SQL_WRITING_CHECKS)
+for (const [id, check] of writingChecks) {
+  try {
+    const problem = check(QUESTIONS.find((q) => q.id === id))
+    if (problem === null) writingPassed += 1
+    else fail(id, problem)
+  } catch (error) {
+    fail(id, `SQL 작성형 검증 실패: ${error.message}`)
+  }
+}
+
 let calculationPassed = 0
 const calculated = computeCalculations()
 const calculationQuestions = QUESTIONS.filter((q) => q.type === 'calculation')
@@ -130,13 +158,14 @@ for (const q of calculationQuestions) {
 
 // ---------- 3. 스키마와 글쓰기 규칙 ----------
 
-const EXPECTED_PER_CATEGORY = {
-  programming: 24,
-  'sql-db': 12,
-  'network-security': 12,
-  'sw-engineering': 12,
+const MIN_PER_CATEGORY = {
+  programming: 33,
+  'sql-db': 20,
+  'network-security': 16,
+  'sw-engineering': 18,
 }
-const MIN_FLASHCARDS = 40
+const MIN_ESSAYS = 6
+const MIN_FLASHCARDS = 56
 const REQUIRED_SHEETS = [
   'sheet-coupling-cohesion',
   'sheet-normalization',
@@ -172,11 +201,23 @@ checkUnique(CHEATSHEETS, '치트시트')
 
 for (const c of CATEGORIES) {
   const actual = QUESTIONS.filter((q) => q.category === c.id).length
-  const expected = EXPECTED_PER_CATEGORY[c.id]
-  if (actual !== expected) fail(c.id, `문제 수 ${actual}개 (기대 ${expected}개)`)
+  const minimum = MIN_PER_CATEGORY[c.id]
+  if (actual < minimum) fail(c.id, `문제 수 ${actual}개 (최소 ${minimum}개)`)
   if (c.subcategories.join() !== SUBCATEGORIES_BY_CATEGORY[c.id].join()) {
     fail(c.id, '카테고리 메타데이터와 저장소 검증 목록의 subcategory가 다릅니다')
   }
+}
+
+const essays = QUESTIONS.filter((q) => q.type === 'essay')
+if (essays.length < MIN_ESSAYS) fail('약술형', `${essays.length}개 (최소 ${MIN_ESSAYS}개)`)
+for (const q of essays) {
+  const groups = parseKeywordGroups(q.answers[1] ?? '')
+  if (groups.length < 3) fail(q.id, '필수 키워드가 3개 이상 필요합니다')
+  if (q.rubricKeywords?.length !== groups.length) fail(q.id, 'rubricKeywords와 키워드 그룹의 수가 다릅니다')
+  const missing = evaluateRubric(q.answers[0], q).filter((item) => !item.matched)
+  if (missing.length > 0) fail(q.id, `모범 답안에 없는 키워드: ${missing.map((m) => m.label).join(', ')}`)
+  // 지문을 그대로 옮겨 적은 답이 정답 처리되면 채점 기준이 느슨한 것이다.
+  if (gradeAnswer(q.prompt, q).isCorrect) fail(q.id, '지문만 베껴 써도 정답 처리됩니다')
 }
 
 for (const q of QUESTIONS) {
@@ -196,6 +237,12 @@ for (const q of QUESTIONS) {
     for (const step of q.traceSteps ?? []) {
       if (!step.line) fail(q.id, `traceSteps "${step.title}"에 줄 번호가 없습니다`)
       else if (!lines[step.line - 1]?.trim()) fail(q.id, `traceSteps "${step.title}"가 빈 줄을 가리킵니다`)
+    }
+    // 풀이에 적은 값과 직접 추적의 정답이 어긋나지 않는지 확인한다.
+    for (const step of varSteps(q)) {
+      for (const [name, value] of Object.entries(step.vars)) {
+        if (!`${step.state} ${step.note ?? ''}`.includes(value)) fail(q.id, `"${step.title}"의 ${name} = ${value}가 풀이에 없습니다`)
+      }
     }
   }
   // 힌트가 대표 정답을 그대로 노출하지 않는지 확인한다. 한두 글자 정답은 우연히 겹칠 수 있어 제외한다.
@@ -238,9 +285,13 @@ for (const sheet of CHEATSHEETS) {
 
 // ---------- 결과 ----------
 
-console.log(`\n코드 실행: C ${passed.c}/8, Java ${passed.java}/8, Python ${passed.python}/8`)
-console.log(`SQL 실행: ${sqlPassed}/${sqlQuestions.length}, 계산 재검증: ${calculationPassed}/${calculationQuestions.length}`)
-console.log(`스키마 검사: 문제 ${QUESTIONS.length}개, 플래시카드 ${FLASHCARDS.length}장, 치트시트 ${CHEATSHEETS.length}개`)
+const total = (language) => codeQuestions.filter((q) => q.subcategory === language).length
+console.log(
+  `\n코드 실행: C ${passed.c}/${total('c')}, Java ${passed.java}/${total('java')}, Python ${passed.python}/${total('python')}` +
+    ` (합계 ${passed.c + passed.java + passed.python}/${codeQuestions.length})`,
+)
+console.log(`SQL 실행: ${sqlPassed}/${sqlQuestions.length}, SQL 작성: ${writingPassed}/${writingChecks.length}, 계산 재검증: ${calculationPassed}/${calculationQuestions.length}`)
+console.log(`스키마 검사: 문제 ${QUESTIONS.length}개(약술형 ${essays.length}개), 플래시카드 ${FLASHCARDS.length}장, 치트시트 ${CHEATSHEETS.length}개`)
 if (errors.length > 0) {
   console.error(`\n오류 ${errors.length}건\n${errors.map((e) => `- ${e}`).join('\n')}`)
   process.exitCode = 1

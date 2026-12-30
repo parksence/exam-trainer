@@ -1,5 +1,6 @@
-import { Search, Shuffle, TriangleAlert } from 'lucide-react'
+import { Eye, EyeOff, Pin, Printer, Search, Shuffle, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { PrintSheets } from '../components/PrintSheets.tsx'
 import {
   Badge,
   Button,
@@ -16,12 +17,14 @@ import {
 import { CHEATSHEETS } from '../data/cheatsheets.ts'
 import { FLASHCARDS } from '../data/flashcards.ts'
 import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
+import type { ExamStore } from '../hooks/useExamStore.ts'
 import type { FlashcardStore } from '../hooks/useFlashcards.ts'
+import { notesToPrint, sheetsToPrint } from '../lib/cheatprint.ts'
 import { searchCheatsheets } from '../lib/cheatsearch.ts'
 import { CARD_STATUSES, isCardDue } from '../lib/flashcards.ts'
 import { isShortcut, swipeDirection } from '../lib/gestures.ts'
 import { shuffle } from '../lib/srs.ts'
-import type { CardStatus, CategoryId, Flashcard } from '../types/exam.ts'
+import type { CardStatus, CategoryId, Cheatsheet, CheatsheetSection, Flashcard } from '../types/exam.ts'
 
 type CategoryFilter = CategoryId | 'all'
 
@@ -49,14 +52,14 @@ function CategorySelect({
   )
 }
 
-export function StudyAidView({ cards }: { cards: FlashcardStore }) {
+export function StudyAidView({ cards, store }: { cards: FlashcardStore; store: ExamStore }) {
   const [tab, setTab] = useState<'cards' | 'sheets'>('cards')
   return (
     <div className="space-y-3">
       <h1 className="sr-only">암기·요약</h1>
       <Segmented
         label="학습 자료"
-        className="md:max-w-sm"
+        className="print-hide md:max-w-sm"
         value={tab}
         onChange={setTab}
         options={[
@@ -64,7 +67,7 @@ export function StudyAidView({ cards }: { cards: FlashcardStore }) {
           { value: 'sheets', label: `직전 치트시트 (${CHEATSHEETS.length})` },
         ]}
       />
-      {tab === 'cards' ? <FlashcardDeck store={cards} /> : <CheatsheetList />}
+      {tab === 'cards' ? <FlashcardDeck store={cards} /> : <CheatsheetList store={store} />}
     </div>
   )
 }
@@ -302,16 +305,63 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
 
 // ---------- 치트시트 ----------
 
-function CheatsheetList() {
+/** 가린 칸은 자리만 남긴다. 누르거나 Enter, Space로 그 칸만 열고 다시 가릴 수 있다. */
+function MaskedCell({
+  label,
+  shown,
+  onToggle,
+  children,
+}: {
+  label: string
+  shown: boolean
+  onToggle: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={shown ? undefined : `${label}, 가려짐`}
+      onClick={onToggle}
+      className={cx(
+        '-mx-1.5 min-h-11 w-[calc(100%+0.75rem)] rounded-lg px-1.5 text-left transition-colors md:min-h-7',
+        shown ? 'hover:bg-sunken' : 'bg-sunken inset-ring inset-ring-control hover:bg-accent-soft',
+      )}
+    >
+      <span aria-hidden={!shown} className={cx(!shown && 'opacity-0 select-none')}>
+        {children}
+      </span>
+    </button>
+  )
+}
+
+function CheatsheetList({ store }: { store: ExamStore }) {
+  const pinned = store.state.pinnedSheets ?? []
+  const [onlyPinned, setOnlyPinned] = useState(false)
+  const [masking, setMasking] = useState(false)
+  // 기본 상태(모두 가림 또는 모두 공개)와 거기에서 따로 뒤집은 칸을 나눠 기억한다.
+  const [allShown, setAllShown] = useState(false)
+  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set())
+  const resetMask = (shown: boolean) => {
+    setAllShown(shown)
+    setToggled(new Set())
+  }
+
   const [category, setCategory] = useState<CategoryFilter>('all')
   const [query, setQuery] = useState('')
   const sheets = useMemo(
     () =>
       searchCheatsheets(
-        CHEATSHEETS.filter((s) => category === 'all' || s.category === category),
+        CHEATSHEETS.filter(
+          (s) =>
+            (category === 'all' || s.category === category) && (!onlyPinned || pinned.includes(s.id)),
+        ),
         query,
       ),
-    [category, query],
+    [category, query, onlyPinned, pinned],
+  )
+  const { notes, omitted } = useMemo(
+    () => notesToPrint(store.questions, store.state.progress),
+    [store.questions, store.state.progress],
   )
   const mark = (text: string): ReactNode => {
     const needle = query.trim().toLowerCase()
@@ -326,9 +376,31 @@ function CheatsheetList() {
     )
   }
 
+  const cellRenderer =
+    (sheet: Cheatsheet, { heading, table }: CheatsheetSection) =>
+    (text: string, at?: { row: number; col: number }): ReactNode => {
+      if (!masking || !at || at.col === 0) return mark(text)
+      const name = table!.rows[at.row]![0]!
+      const key = `${sheet.id}/${heading}/${name}/${at.col}`
+      return (
+        <MaskedCell
+          label={`${name}의 ${table!.headers[at.col]}`}
+          shown={allShown !== toggled.has(key)}
+          onToggle={() => {
+            const next = new Set(toggled)
+            if (!next.delete(key)) next.add(key)
+            setToggled(next)
+          }}
+        >
+          {mark(text)}
+        </MaskedCell>
+      )
+    }
+
   return (
     <div className="space-y-3">
-      <div className="grid gap-2 sm:grid-cols-[auto_1fr] md:max-w-xl">
+      <PrintSheets sheets={sheetsToPrint(CHEATSHEETS, sheets, pinned)} notes={notes} omitted={omitted} />
+      <div className="print-hide grid gap-2 sm:grid-cols-[auto_1fr] md:max-w-xl">
         <CategorySelect value={category} onChange={setCategory} />
         <div className="relative">
           <Search
@@ -346,17 +418,74 @@ function CheatsheetList() {
           />
         </div>
       </div>
+      <div className="print-hide flex flex-wrap items-center gap-2">
+        <Button
+          variant={onlyPinned ? 'primary' : 'secondary'}
+          aria-pressed={onlyPinned}
+          onClick={() => setOnlyPinned(!onlyPinned)}
+        >
+          <Pin size={16} aria-hidden />
+          고정만 보기 ({pinned.length})
+        </Button>
+        <Button
+          variant={masking ? 'primary' : 'secondary'}
+          aria-pressed={masking}
+          onClick={() => {
+            setMasking(!masking)
+            resetMask(false)
+          }}
+        >
+          <EyeOff size={16} aria-hidden />
+          핵심 가리기
+        </Button>
+        {masking && (
+          <Button onClick={() => resetMask(!allShown)}>
+            {allShown ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
+            {allShown ? '모두 가리기' : '모두 공개'}
+          </Button>
+        )}
+        <Button disabled={sheets.length === 0 && pinned.length === 0} onClick={() => window.print()}>
+          <Printer size={16} aria-hidden />
+          시험 직전 인쇄
+        </Button>
+        <p className="w-full text-xs text-muted">
+          {masking
+            ? '표의 첫 열만 보고 내용을 떠올린 뒤, 가려진 칸을 눌러 확인하세요.'
+            : pinned.length > 0
+              ? `고정한 치트시트 ${pinned.length}개와 내 메모를 인쇄합니다.`
+              : '고정한 치트시트가 없으면 지금 보이는 치트시트와 내 메모를 인쇄합니다.'}
+        </p>
+      </div>
       {sheets.length === 0 ? (
-        <Panel>
-          <EmptyState title="검색 결과가 없습니다" />
+        <Panel className="print-hide">
+          <EmptyState
+            title={onlyPinned && pinned.length === 0 ? '고정한 치트시트가 없습니다' : '검색 결과가 없습니다'}
+          >
+            {onlyPinned && <Button onClick={() => setOnlyPinned(false)}>모든 치트시트 보기</Button>}
+          </EmptyState>
         </Panel>
       ) : (
-        <div className="gap-3 lg:columns-2">
+        <div className="print-hide gap-3 lg:columns-2">
           {sheets.map((sheet) => (
             <Panel key={sheet.id} className="mb-3 break-inside-avoid">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <h2 className="text-lg font-bold">{mark(sheet.title)}</h2>
-                <Badge tone="accent">{CATEGORY_BY_ID[sheet.category].label}</Badge>
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <h2 className="text-lg font-bold">{mark(sheet.title)}</h2>
+                  <Badge tone="accent">{CATEGORY_BY_ID[sheet.category].label}</Badge>
+                </div>
+                <Button
+                  variant="ghost"
+                  aria-label={`${sheet.title} 고정`}
+                  aria-pressed={pinned.includes(sheet.id)}
+                  onClick={() => store.togglePin(sheet.id)}
+                  className="-mt-1.5 -mr-2 shrink-0 px-2"
+                >
+                  <Pin
+                    size={18}
+                    aria-hidden
+                    className={cx(pinned.includes(sheet.id) && 'fill-accent-fill text-accent-fill')}
+                  />
+                </Button>
               </div>
               <p className="mt-0.5 text-sm text-muted">{sheet.summary}</p>
               {sheet.sections.map((section) => (
@@ -373,7 +502,7 @@ function CheatsheetList() {
                     <DataTable
                       headers={section.table.headers}
                       rows={section.table.rows}
-                      renderCell={mark}
+                      renderCell={cellRenderer(sheet, section)}
                     />
                   )}
                 </section>

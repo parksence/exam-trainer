@@ -14,6 +14,13 @@ const TOKEN_CLASS: Record<TokenType, string | undefined> = {
   number: 'text-tk-number',
 }
 
+/** 강조할 줄. 직접 추적하다 틀린 줄은 다른 색으로 표시한다. */
+export interface LineMark {
+  /** 1부터 시작하는 줄 번호 */
+  line: number
+  wrong?: boolean
+}
+
 /** 줄을 감싼 스크롤 영역만 움직인다. scrollIntoView와 달리 페이지는 스크롤하지 않는다. */
 function revealWithinScrollers(line: HTMLElement) {
   for (let box = line.parentElement; box && box !== document.body; box = box.parentElement) {
@@ -62,16 +69,16 @@ function CopyButton({ code }: { code: string }) {
 export function CodeBlock({
   code,
   language,
-  activeLine,
+  mark,
   className,
 }: {
   code: string
   language: CodeLanguage
-  /** 1부터 시작하는 강조할 줄 번호 */
-  activeLine?: number
+  mark?: LineMark
   className?: string
 }) {
   const lines = useMemo(() => highlight(code, language), [code, language])
+  const activeLine = mark?.line
   const activeRef = useRef<HTMLSpanElement>(null)
 
   useEffect(() => {
@@ -101,14 +108,18 @@ export function CodeBlock({
                 data-active-line={active ? i + 1 : undefined}
                 className={cx(
                   'flex border-l-[3px] pr-3 transition-colors duration-150',
-                  active ? 'border-accent-fill bg-accent-soft' : 'border-transparent',
+                  active
+                    ? mark?.wrong
+                      ? 'border-bad-fill bg-bad-soft'
+                      : 'border-accent-fill bg-accent-soft'
+                    : 'border-transparent',
                 )}
               >
                 <span
                   aria-hidden
                   className={cx(
                     'w-8 shrink-0 pr-2.5 text-right tabular-nums select-none',
-                    active ? 'font-bold text-accent' : 'text-muted',
+                    active ? cx('font-bold', mark?.wrong ? 'text-bad' : 'text-accent') : 'text-muted',
                   )}
                 >
                   {i + 1}

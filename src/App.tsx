@@ -114,7 +114,7 @@ export default function App() {
   const saveFailed = store.saveFailed || mock.saveFailed
 
   return (
-    <div className="min-h-dvh pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-6">
+    <div className="app-root min-h-dvh pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-6">
       <a
         href="#main-content"
         onClick={(e) => {
@@ -273,7 +273,7 @@ export default function App() {
         )}
         {view === 'study' && (
           <Suspense fallback={<ViewSkeleton />}>
-            <StudyAidView cards={cards} />
+            <StudyAidView cards={cards} store={store} />
           </Suspense>
         )}
         <div hidden={view !== 'manage'}>

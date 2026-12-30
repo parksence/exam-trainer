@@ -133,7 +133,11 @@ export function QuestionEditor({
             <Select
               label="유형"
               value={form.type}
-              onChange={(e) => patch({ type: e.target.value as QuestionForm['type'] })}
+              onChange={(e) => {
+                const type = e.target.value as QuestionForm['type']
+                // 약술형은 필수 키워드로만 채점한다.
+                patch(type === 'essay' ? { type, matchMode: 'keyword-all', ordered: false } : { type })
+              }}
             >
               {entries(TYPE_LABELS)}
             </Select>
@@ -202,12 +206,13 @@ export function QuestionEditor({
               <Select
                 label="채점 방식"
                 value={form.matchMode}
+                disabled={form.type === 'essay'}
                 onChange={(e) => patch({ matchMode: e.target.value as QuestionForm['matchMode'] })}
               >
                 {entries(MATCH_MODE_LABELS)}
               </Select>
             </Field>
-            {form.matchMode === 'keyword-all' && (
+            {form.matchMode === 'keyword-all' && form.type !== 'essay' && (
               <label className="flex min-h-11 items-center gap-2 text-sm md:min-h-9">
                 <input
                   type="checkbox"
@@ -223,8 +228,14 @@ export function QuestionEditor({
             <input className={INPUT} value={form.tags} onChange={(e) => patch({ tags: e.target.value })} />
           </Field>
           <Field
-            label="대표 정답"
-            help={form.matchMode === 'keyword-all' ? '필요한 키워드를 쉼표로 구분' : undefined}
+            label={form.type === 'essay' ? '모범 답안' : '대표 정답'}
+            help={
+              form.type === 'essay'
+                ? '채점 뒤에 보여 줄 2~3문장'
+                : form.matchMode === 'keyword-all'
+                  ? '필요한 키워드를 쉼표로 구분'
+                  : undefined
+            }
           >
             <textarea
               rows={3}
@@ -235,9 +246,11 @@ export function QuestionEditor({
             />
           </Field>
           <Field
-            label="추가 허용 정답 (선택)"
+            label={form.type === 'essay' ? '필수 키워드' : '추가 허용 정답 (선택)'}
             help={
-              form.matchMode === 'exact-multiline'
+              form.type === 'essay'
+                ? '첫 줄에 쉼표로 구분. 동의어는 갱신|수정, 중복 처럼 구분'
+                : form.matchMode === 'exact-multiline'
                 ? '정답이 여러 개면 --- 만 쓴 줄로 구분'
                 : form.matchMode === 'keyword-all'
                   ? '한 줄에 하나씩. 동의어는 스텁|stub, 드라이버|driver 처럼 구분'
@@ -252,6 +265,19 @@ export function QuestionEditor({
               onChange={(e) => patch({ extraAnswers: e.target.value })}
             />
           </Field>
+          {form.type === 'essay' && (
+            <Field
+              label="키워드 표시 이름 (선택)"
+              help="필수 키워드와 같은 순서로 쉼표로 구분"
+              className="md:col-span-2"
+            >
+              <input
+                className={INPUT}
+                value={form.rubricLabels}
+                onChange={(e) => patch({ rubricLabels: e.target.value })}
+              />
+            </Field>
+          )}
           <Field label="힌트 1">
             <input className={INPUT} value={form.hint1} onChange={(e) => patch({ hint1: e.target.value })} />
           </Field>
@@ -315,11 +341,18 @@ export function QuestionEditor({
                 value={row.note}
                 onChange={(e) => patchTrace(i, { note: e.target.value })}
               />
+              <input
+                aria-label={`${i + 1}단계 추적할 변수 값`}
+                placeholder="직접 추적할 변수 (선택, 예: i = 1; sum = 3)"
+                className={cx(INPUT, 'col-span-3 md:order-last md:col-span-5')}
+                value={row.vars}
+                onChange={(e) => patchTrace(i, { vars: e.target.value })}
+              />
             </div>
           ))}
           <Button
             onClick={() =>
-              patch({ trace: [...form.trace, { line: '', title: '', state: '', note: '' }] })
+              patch({ trace: [...form.trace, { line: '', title: '', state: '', note: '', vars: '' }] })
             }
           >
             <Plus size={16} aria-hidden />

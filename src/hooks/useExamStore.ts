@@ -154,6 +154,16 @@ export function useExamStore() {
 
       setStudyPlan: (studyPlan: StudyPlan) => commit({ ...latest.current, studyPlan }),
 
+      togglePin: (sheetId: string) => {
+        const pinned = latest.current.pinnedSheets ?? []
+        commit({
+          ...latest.current,
+          pinnedSheets: pinned.includes(sheetId)
+            ? pinned.filter((id) => id !== sheetId)
+            : [...pinned, sheetId],
+        })
+      },
+
       addQuestion: (draft: CustomQuestionDraft) =>
         commit(addCustomQuestion(latest.current, draft).state),
       updateQuestion: (id: string, draft: CustomQuestionDraft) =>
@@ -167,11 +177,14 @@ export function useExamStore() {
         clearRecovery()
         setRecovery(null)
       },
-      /** 직접 만든 문제를 남길 때는 기록이 아닌 학습 계획도 함께 남긴다. */
+      /** 직접 만든 문제를 남길 때는 기록이 아닌 학습 계획과 고정한 치트시트도 함께 남긴다. */
       reset: (keepCustomQuestions: boolean) => {
-        const { customQuestions, studyPlan } = latest.current
+        const { customQuestions, studyPlan, pinnedSheets } = latest.current
         clearLegacyCards()
-        commit({ ...emptyState(), ...(keepCustomQuestions ? { customQuestions, studyPlan } : {}) })
+        commit({
+          ...emptyState(),
+          ...(keepCustomQuestions ? { customQuestions, studyPlan, pinnedSheets } : {}),
+        })
       },
     }
   }, [commit])

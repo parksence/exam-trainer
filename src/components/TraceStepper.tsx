@@ -1,9 +1,11 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { isShortcut } from '../lib/gestures.ts'
+import { varSteps } from '../lib/trace.ts'
 import type { Question, TraceStep } from '../types/exam.ts'
-import { CodeBlock } from './CodeBlock.tsx'
-import { Button, cx } from './ui.tsx'
+import { CodeBlock, type LineMark } from './CodeBlock.tsx'
+import { TracePractice } from './TracePractice.tsx'
+import { Button, cx, Segmented } from './ui.tsx'
 
 function StepBody({ step }: { step: TraceStep }) {
   return (
@@ -14,15 +16,50 @@ function StepBody({ step }: { step: TraceStep }) {
   )
 }
 
+type Mode = 'read' | 'practice'
+
 export function TraceStepper({
+  question,
+  onMarkChange,
+}: {
+  question: Question
+  onMarkChange: (mark: LineMark | undefined) => void
+}) {
+  const [mode, setMode] = useState<Mode>('read')
+  if (!question.traceSteps?.length) return null
+  const canPractice = varSteps(question).length > 0
+  return (
+    <section aria-label="단계별 풀이" className="min-w-0">
+      {canPractice && (
+        <Segmented<Mode>
+          label="풀이 보기 방식"
+          className="mb-2"
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: 'read', label: '단계별 풀이' },
+            { value: 'practice', label: '직접 추적 연습' },
+          ]}
+        />
+      )}
+      {canPractice && mode === 'practice' ? (
+        <TracePractice question={question} onMarkChange={onMarkChange} />
+      ) : (
+        <StepReader steps={question.traceSteps} code={question.code} onMarkChange={onMarkChange} />
+      )}
+    </section>
+  )
+}
+
+function StepReader({
   steps,
   code,
-  onActiveLineChange,
+  onMarkChange,
 }: {
   steps: TraceStep[]
   /** 좁은 화면에서는 지문의 코드가 멀리 있으므로 스테퍼 안에도 코드를 보여 준다. */
   code?: Question['code']
-  onActiveLineChange: (line: number | undefined) => void
+  onMarkChange: (mark: LineMark | undefined) => void
 }) {
   const [index, setIndex] = useState(0)
   const [showAll, setShowAll] = useState(false)
@@ -30,11 +67,11 @@ export function TraceStepper({
   const activeLine = showAll ? undefined : step?.line
 
   useEffect(() => {
-    onActiveLineChange(activeLine)
-    return () => onActiveLineChange(undefined)
-  }, [activeLine, onActiveLineChange])
+    onMarkChange(activeLine === undefined ? undefined : { line: activeLine })
+    return () => onMarkChange(undefined)
+  }, [activeLine, onMarkChange])
 
-  const sectionRef = useRef<HTMLElement>(null)
+  const sectionRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (showAll) return
     const onKey = (e: KeyboardEvent) => {
@@ -51,7 +88,7 @@ export function TraceStepper({
   if (!step) return null
 
   return (
-    <section ref={sectionRef} aria-label="단계별 풀이" className="min-w-0">
+    <div ref={sectionRef}>
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 className="text-[15px] font-bold">단계별 풀이</h3>
         <Button variant="ghost" onClick={() => setShowAll(!showAll)}>
@@ -63,7 +100,7 @@ export function TraceStepper({
         <CodeBlock
           code={code.content}
           language={code.language}
-          activeLine={activeLine}
+          mark={activeLine === undefined ? undefined : { line: activeLine }}
           className="mb-2 max-h-64 lg:hidden [&>pre]:max-h-50"
         />
       )}
@@ -148,6 +185,6 @@ export function TraceStepper({
           )
         })}
       </ol>
-    </section>
+    </div>
   )
 }

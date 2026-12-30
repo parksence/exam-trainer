@@ -437,7 +437,7 @@ describe('관련 암기 카드', () => {
     expect(related('sql-01')).toEqual(['card-db-01'])
     expect(related('prog-c-07')).toEqual(['card-prog-02', 'card-prog-03'])
     expect(related('sec-02')).toEqual(['card-net-09'])
-    expect(related('db-03')).toEqual(['card-db-07', 'card-db-08'])
+    expect(related('db-03')).toEqual(['card-db-07', 'card-db-08', 'card-db-13'])
     expect(related('prog-c-06', 1)).toHaveLength(1)
   })
 

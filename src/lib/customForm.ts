@@ -14,6 +14,8 @@ export interface TraceRow {
   title: string
   state: string
   note: string
+  /** 이름=값을 세미콜론으로 구분한다. 값에 쉼표가 들어갈 수 있다 */
+  vars: string
 }
 
 export interface QuestionForm {
@@ -27,6 +29,8 @@ export interface QuestionForm {
   codeContent: string
   answer: string
   extraAnswers: string
+  /** 약술형의 필수 키워드를 화면에 보여 줄 이름 */
+  rubricLabels: string
   matchMode: MatchMode
   ordered: boolean
   hint1: string
@@ -47,6 +51,7 @@ export const EMPTY_FORM: QuestionForm = {
   codeContent: '',
   answer: '',
   extraAnswers: '',
+  rubricLabels: '',
   matchMode: 'normalized-text',
   ordered: false,
   hint1: '',
@@ -55,6 +60,29 @@ export const EMPTY_FORM: QuestionForm = {
   trace: [],
   tags: '',
 }
+
+const formatVars = (vars: Record<string, string> | undefined): string =>
+  Object.entries(vars ?? {})
+    .map(([name, value]) => `${name} = ${value}`)
+    .join('; ')
+
+/** 이름이나 값이 빠진 항목도 그대로 넘겨 저장 전 검사에서 걸리게 한다. */
+const parseVars = (text: string): Record<string, string> =>
+  Object.fromEntries(
+    text
+      .split(';')
+      .filter((part) => part.trim() !== '')
+      .map((part) => {
+        const at = part.indexOf('=')
+        return at < 0 ? [part.trim(), ''] : [part.slice(0, at).trim(), part.slice(at + 1).trim()]
+      }),
+  )
+
+const splitCommas = (text: string): string[] =>
+  text
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean)
 
 /** 여러 줄 정답은 줄바꿈이 답의 일부이므로 --- 줄로 구분한다. */
 const separatorOf = (mode: MatchMode) => (mode === 'exact-multiline' ? '\n---\n' : '\n')
@@ -71,6 +99,7 @@ export function toForm(q: Question): QuestionForm {
     codeContent: q.code?.content ?? '',
     answer: q.answers[0] ?? '',
     extraAnswers: q.answers.slice(1).join(separatorOf(q.matchMode)),
+    rubricLabels: (q.rubricKeywords ?? []).join(', '),
     matchMode: q.matchMode,
     ordered: q.ordered ?? false,
     hint1: q.hints[0],
@@ -81,6 +110,7 @@ export function toForm(q: Question): QuestionForm {
       title: s.title,
       state: s.state,
       note: s.note ?? '',
+      vars: formatVars(s.vars),
     })),
     tags: q.tags.join(', '),
   }
@@ -103,6 +133,10 @@ export function toDraft(form: QuestionForm): CustomQuestionDraft {
       ? { language: form.codeLanguage, content: form.codeContent.replace(/\s+$/, '') }
       : undefined,
     answers: [form.answer, ...extras],
+    rubricKeywords:
+      form.type === 'essay' && splitCommas(form.rubricLabels).length > 0
+        ? splitCommas(form.rubricLabels)
+        : undefined,
     matchMode: form.matchMode,
     ordered: form.matchMode === 'keyword-all' && form.ordered ? true : undefined,
     hints: [form.hint1.trim(), form.hint2.trim()],
@@ -115,11 +149,9 @@ export function toDraft(form: QuestionForm): CustomQuestionDraft {
             title: row.title.trim(),
             state: row.state.trim(),
             ...(row.note.trim() === '' ? {} : { note: row.note.trim() }),
+            ...(row.vars.trim() === '' ? {} : { vars: parseVars(row.vars) }),
           })),
-    tags: form.tags
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean),
+    tags: splitCommas(form.tags),
   }
 }
 
@@ -136,6 +168,8 @@ const FIELD_NAMES: Record<string, string> = {
 }
 
 function humanize(message: string): string {
+  const vars = /^traceSteps\[(\d+)\]\.vars/.exec(message)
+  if (vars) return `트레이스 ${Number(vars[1]) + 1}단계: 변수 값은 i = 1; sum = 3 형식으로 쓰세요`
   const step = /^traceSteps\[(\d+)\]/.exec(message)
   if (step) {
     return `트레이스 ${Number(step[1]) + 1}단계: 제목과 상태를 입력하고, 줄 번호는 비우거나 코드 범위 안의 값으로 쓰세요`

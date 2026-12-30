@@ -216,9 +216,15 @@ export interface ScoreEstimate {
 
 const RESULT_VALUE: Record<AttemptResult, number> = { correct: 1, 'self-correct': 0.8, wrong: 0 }
 
-/** 최근 결과 70%, 누적 정답률 30%로 계산한 문제별 숙련도. */
-function mastery(p: QuestionProgress): number {
-  return 0.7 * RESULT_VALUE[p.lastResult] + 0.3 * (p.correctCount / p.attempts)
+/** 복습 시점을 넘긴 문제는 하루에 5%씩 잊는다고 보되, 35%보다 낮추지는 않는다. */
+export function retention(p: QuestionProgress, now: Date = new Date()): number {
+  const overdueDays = (now.getTime() - Date.parse(p.nextReviewAt)) / DAY
+  return overdueDays <= 0 ? 1 : Math.max(0.35, Math.pow(0.95, overdueDays))
+}
+
+/** 최근 결과 70%, 누적 정답률 30%에 시간 경과를 반영한 문제별 숙련도 (0~1). 풀어 본 문제에만 쓴다. */
+export function mastery(p: QuestionProgress, now: Date = new Date()): number {
+  return (0.7 * RESULT_VALUE[p.lastResult] + 0.3 * (p.correctCount / p.attempts)) * retention(p, now)
 }
 
 /** 표본이 적을 때 점수가 부풀지 않도록 더하는 가상 오답 수의 최댓값 */
@@ -227,9 +233,13 @@ const SHRINKAGE = 3
 /**
  * 출제 비율(8:3:4:5)로 가중한 100점 환산 예상 점수.
  * 풀어 본 문제의 평균 숙련도를 쓰되, 아직 풀지 않은 비율만큼 가상 오답을 더해 보수적으로 잡는다.
- * 영역의 문제를 모두 풀면 보정이 사라진다. 전혀 풀지 않은 영역은 0점이다.
+ * 복습할 때를 넘긴 문제는 지난 날만큼 숙련도를 낮춘다. 영역의 문제를 모두 풀면 보정이 사라진다. 전혀 풀지 않은 영역은 0점이다.
  */
-export function estimateScore(questions: Question[], progress: ProgressMap): ScoreEstimate {
+export function estimateScore(
+  questions: Question[],
+  progress: ProgressMap,
+  now: Date = new Date(),
+): ScoreEstimate {
   const categories = {} as Record<CategoryId, CategoryEstimate>
   let attemptedAll = 0
 
@@ -240,7 +250,7 @@ export function estimateScore(questions: Question[], progress: ProgressMap): Sco
       return p && p.attempts > 0 ? [p] : []
     })
     const coverage = pool.length === 0 ? 0 : tried.length / pool.length
-    const sum = tried.reduce((acc, p) => acc + mastery(p), 0)
+    const sum = tried.reduce((acc, p) => acc + mastery(p, now), 0)
     const rate = tried.length === 0 ? 0 : sum / (tried.length + SHRINKAGE * (1 - coverage))
     const maxPoints = (examCount / EXAM_TOTAL) * 100
     categories[id] = {

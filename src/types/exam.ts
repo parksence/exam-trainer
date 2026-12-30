@@ -13,7 +13,7 @@ export type Subcategory =
   | 'os-algo'
   | 'sw-design'
 
-export type QuestionType = 'code-trace' | 'sql-output' | 'calculation' | 'short-answer'
+export type QuestionType = 'code-trace' | 'sql-output' | 'calculation' | 'short-answer' | 'essay'
 
 export type CodeLanguage = 'c' | 'java' | 'python' | 'sql'
 
@@ -32,6 +32,8 @@ export interface TraceStep {
   title: string
   state: string
   note?: string
+  /** 이 줄을 실행한 직후의 변수 값. 직접 추적 연습에서 묻고, 정답은 이 값과 비교한다 */
+  vars?: Record<string, string>
 }
 
 export interface Question {
@@ -43,8 +45,13 @@ export interface Question {
   title: string
   prompt: string
   code?: { language: CodeLanguage; content: string }
-  /** answers[0]이 대표 정답, 나머지는 허용하는 동의어와 표기 변형 */
+  /**
+   * answers[0]이 대표 정답, 나머지는 허용하는 동의어와 표기 변형.
+   * essay는 answers[0]이 모범 답안이고 answers[1]이 필수 키워드 목록(keyword-all 형식)이다
+   */
   answers: string[]
+  /** essay 전용. 필수 키워드 그룹마다 화면에 보여 줄 이름. 그룹과 같은 순서로 적는다 */
+  rubricKeywords?: string[]
   matchMode: MatchMode
   /** keyword-all 전용. ㉠, ㉡처럼 칸이 정해진 문제에서 키워드 순서까지 확인한다 */
   ordered?: boolean

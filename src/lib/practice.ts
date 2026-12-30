@@ -1,5 +1,6 @@
 import type { CategoryId, ProgressMap, Question, Subcategory } from '../types/exam.ts'
 import { buildReviewQueue } from './srs.ts'
+import { hasTag } from './tags.ts'
 
 export type PracticeMode = 'srs' | 'all' | 'wrong' | 'bookmark' | 'custom'
 
@@ -9,6 +10,8 @@ export interface PracticeFilters {
   subcategory: Subcategory | 'all'
   /** 0은 전체 */
   difficulty: 0 | 1 | 2 | 3
+  /** 이 개념의 문제만 고른다. 대표 태그의 이름을 쓴다 */
+  tag?: string
 }
 
 export const DEFAULT_FILTERS: PracticeFilters = {
@@ -28,7 +31,8 @@ export function buildPracticeList(
     (q) =>
       (filters.category === 'all' || q.category === filters.category) &&
       (filters.subcategory === 'all' || q.subcategory === filters.subcategory) &&
-      (filters.difficulty === 0 || q.difficulty === filters.difficulty),
+      (filters.difficulty === 0 || q.difficulty === filters.difficulty) &&
+      (filters.tag === undefined || hasTag(q, filters.tag)),
   )
   switch (filters.mode) {
     case 'srs':

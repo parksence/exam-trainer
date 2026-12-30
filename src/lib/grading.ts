@@ -22,7 +22,7 @@ export interface GradeResult {
   feedback: string
 }
 
-export type Gradable = Pick<Question, 'answers' | 'matchMode' | 'ordered'>
+export type Gradable = Pick<Question, 'answers' | 'matchMode' | 'ordered'> & Partial<Pick<Question, 'type'>>
 
 /** 줄 구조와 대소문자를 유지하고 의미 없는 공백 차이만 없앤다. */
 export function normalizeMultiline(text: string): string {
@@ -105,6 +105,8 @@ export function parseKeywordGroups(answer: string): string[][] {
 }
 
 interface KeywordMatch {
+  /** 그룹마다 답안에 들어 있는지 여부 */
+  found: boolean[]
   matched: number
   total: number
   inOrder: boolean
@@ -130,8 +132,10 @@ function matchKeywords(userAnswer: string, groups: string[][]): KeywordMatch {
     })
   }
 
+  const found = positions.map(Number.isFinite)
   return {
-    matched: positions.filter(Number.isFinite).length,
+    found,
+    matched: found.filter(Boolean).length,
     total: groups.length,
     inOrder: positions.every((p, i) => i === 0 || positions[i - 1]! < p),
   }
@@ -146,7 +150,7 @@ function wrong(hint: GradeHint, feedback: string, score: number): GradeResult {
 }
 
 function gradeKeywords(userAnswer: string, question: Gradable): GradeResult {
-  let best: KeywordMatch = { matched: 0, total: 1, inOrder: false }
+  let best: KeywordMatch = { found: [], matched: 0, total: 1, inOrder: false }
   for (const answer of question.answers) {
     const groups = parseKeywordGroups(answer)
     if (groups.length === 0) continue
@@ -162,6 +166,38 @@ function gradeKeywords(userAnswer: string, question: Gradable): GradeResult {
   }
   const near = Math.max(0, ...question.answers.map((a) => similarity(userAnswer, a)))
   return nearMissOrWrong(userAnswer, near)
+}
+
+/** 약술형에서 채점 기준이 되는 키워드 목록. 따로 적지 않았으면 모범 답안에서 찾는다. */
+const rubricOf = (question: Pick<Question, 'answers'>): string[][] =>
+  parseKeywordGroups(question.answers[1] ?? question.answers[0] ?? '')
+
+export interface RubricItem {
+  label: string
+  matched: boolean
+}
+
+/** 약술형 답안에 필수 키워드가 들어 있는지 하나씩 확인한다. 문장의 뜻까지 판단하지는 않는다. */
+export function evaluateRubric(
+  userAnswer: string,
+  question: Pick<Question, 'answers' | 'rubricKeywords'>,
+): RubricItem[] {
+  const groups = rubricOf(question)
+  const { found } = matchKeywords(userAnswer, groups)
+  return groups.map((group, i) => ({
+    label: question.rubricKeywords?.[i] ?? group[0]!,
+    matched: found[i]!,
+  }))
+}
+
+function gradeEssay(userAnswer: string, question: Gradable): GradeResult {
+  const { matched, total } = matchKeywords(userAnswer, rubricOf(question))
+  if (total > 0 && matched === total) return correct(question.answers[0]!)
+  return wrong(
+    matched > 0 ? 'missing-keyword' : 'none',
+    `필수 키워드 ${total}개 중 ${matched}개를 썼습니다. 모범 답안과 비교해 직접 판정해 보세요.`,
+    total === 0 ? 0 : matched / total,
+  )
 }
 
 function nearMissOrWrong(userAnswer: string, score: number): GradeResult {
@@ -206,6 +242,7 @@ function gradeMultiline(userAnswer: string, answers: string[]): GradeResult {
 
 export function gradeAnswer(userAnswer: string, question: Gradable): GradeResult {
   if (userAnswer.trim() === '') return wrong('empty', '답을 입력하세요.', 0)
+  if (question.type === 'essay') return gradeEssay(userAnswer, question)
 
   switch (question.matchMode) {
     case 'exact-multiline':

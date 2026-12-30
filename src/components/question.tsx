@@ -1,8 +1,10 @@
+import { Check, X } from 'lucide-react'
 import { type KeyboardEvent, lazy, type ReactNode, type Ref, Suspense, useState } from 'react'
 import { CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
 import { TYPE_LABELS } from '../lib/format.ts'
+import { evaluateRubric } from '../lib/grading.ts'
 import type { Question } from '../types/exam.ts'
-import { CodeBlock } from './CodeBlock.tsx'
+import { CodeBlock, type LineMark } from './CodeBlock.tsx'
 import { InlineText, PromptRenderer } from './PromptRenderer.tsx'
 import { TraceStepper } from './TraceStepper.tsx'
 import { Badge, CONTROL_SIZE, cx, FIELD_CLASS } from './ui.tsx'
@@ -29,11 +31,11 @@ export function QuestionBadges({ question }: { question: Question }) {
  */
 export function QuestionSplit({
   question,
-  activeLine,
+  mark,
   children,
 }: {
   question: Question
-  activeLine?: number
+  mark?: LineMark
   children: ReactNode
 }) {
   return (
@@ -44,7 +46,7 @@ export function QuestionSplit({
           <CodeBlock
             code={question.code.content}
             language={question.code.language}
-            activeLine={activeLine}
+            mark={mark}
           />
         )}
       </div>
@@ -54,7 +56,7 @@ export function QuestionSplit({
 }
 
 export const isMultilineAnswer = (q: Question) =>
-  q.matchMode === 'exact-multiline' || q.answers[0]!.includes('\n')
+  q.type === 'essay' || q.matchMode === 'exact-multiline' || q.answers[0]!.includes('\n')
 
 export function AnswerInput({
   question,
@@ -69,6 +71,7 @@ export function AnswerInput({
   onSubmit: () => void
   inputRef?: Ref<HTMLInputElement & HTMLTextAreaElement>
 }) {
+  const essay = question.type === 'essay'
   const multiline = isMultilineAnswer(question)
   const onKeyDown = (e: KeyboardEvent) => {
     // 한글 조합 중의 Enter는 글자를 확정하는 입력이므로 제출하지 않는다.
@@ -92,9 +95,11 @@ export function AnswerInput({
       <textarea
         {...shared}
         rows={4}
-        placeholder="출력 결과를 줄바꿈까지 그대로 입력"
+        placeholder={
+          essay ? '핵심 키워드를 포함해 2~3문장으로 서술' : '출력 결과를 줄바꿈까지 그대로 입력'
+        }
         onChange={(e) => onChange(e.target.value)}
-        className={cx(FIELD_CLASS, 'block resize-y py-2 font-mono')}
+        className={cx(FIELD_CLASS, 'block resize-y py-2', !essay && 'font-mono')}
       />
       <p className="mt-1 hidden text-xs text-muted md:block">Ctrl 또는 Cmd + Enter로 제출</p>
     </div>
@@ -121,6 +126,7 @@ export function AnswerCompare({
   correct: boolean
 }) {
   const box = 'min-w-0 rounded-xl px-3 py-2'
+  if (question.type === 'essay') return <EssayCompare question={question} userAnswer={userAnswer} />
   return (
     <dl className="grid gap-2 sm:grid-cols-2">
       <div className={cx(box, correct ? 'bg-ok-soft' : 'bg-bad-soft')}>
@@ -139,15 +145,61 @@ export function AnswerCompare({
   )
 }
 
+/** 약술형은 채점기가 뜻까지 판단하지 못하므로, 키워드 충족 여부와 모범 답안을 나란히 보여 준다. */
+function EssayCompare({ question, userAnswer }: { question: Question; userAnswer: string }) {
+  const rubric = evaluateRubric(userAnswer, question)
+  const matched = rubric.filter((r) => r.matched).length
+  const heading = 'text-xs font-semibold text-sub'
+  return (
+    <div className="space-y-2">
+      <section className="rounded-xl bg-sunken px-3 py-2">
+        <h3 className={heading}>내 답</h3>
+        <p className="mt-0.5 text-sm leading-relaxed whitespace-pre-wrap">
+          {userAnswer.trim() === '' ? <span className="text-sub">미응답</span> : userAnswer}
+        </p>
+      </section>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <section className="min-w-0 rounded-xl border px-3 py-2">
+          <h3 className={heading}>
+            필수 키워드 {matched} / {rubric.length}
+          </h3>
+          <ul className="mt-1.5 space-y-1.5">
+            {rubric.map((r) => (
+              <li key={r.label} className="flex items-start gap-2 text-sm">
+                <Badge tone={r.matched ? 'ok' : 'bad'}>
+                  {r.matched ? (
+                    <Check size={12} strokeWidth={3} aria-hidden />
+                  ) : (
+                    <X size={12} strokeWidth={3} aria-hidden />
+                  )}
+                  {r.matched ? '포함' : '누락'}
+                </Badge>
+                <span className="min-w-0">{r.label}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section className="min-w-0 rounded-xl border px-3 py-2">
+          <h3 className={heading}>모범 답안</h3>
+          <p className="mt-1 text-sm leading-relaxed">{question.answers[0]}</p>
+        </section>
+      </div>
+      <p className="text-xs text-muted">
+        키워드가 들어 있는지만 확인합니다. 뜻이 맞는지는 모범 답안과 비교해 판단하세요.
+      </p>
+    </div>
+  )
+}
+
 export function Explanation({
   question,
   wrong,
-  onActiveLineChange,
+  onMarkChange,
 }: {
   question: Question
   /** 틀린 문제면 관련 암기 카드를 펼쳐 둔다. */
   wrong: boolean
-  onActiveLineChange: (line: number | undefined) => void
+  onMarkChange: (mark: LineMark | undefined) => void
 }) {
   return (
     <>
@@ -157,13 +209,7 @@ export function Explanation({
           <InlineText text={question.explanation} />
         </p>
       </section>
-      {question.traceSteps && question.traceSteps.length > 0 && (
-        <TraceStepper
-          steps={question.traceSteps}
-          code={question.code}
-          onActiveLineChange={onActiveLineChange}
-        />
-      )}
+      <TraceStepper question={question} onMarkChange={onMarkChange} />
       <Suspense fallback={null}>
         <RelatedCards question={question} wrong={wrong} />
       </Suspense>
@@ -173,10 +219,10 @@ export function Explanation({
 
 /** 모의고사 결과에서 펼쳐 보는 문항 해설. */
 export function QuestionReview({ question, wrong }: { question: Question; wrong: boolean }) {
-  const [activeLine, setActiveLine] = useState<number>()
+  const [mark, setMark] = useState<LineMark>()
   return (
-    <QuestionSplit question={question} activeLine={activeLine}>
-      <Explanation question={question} wrong={wrong} onActiveLineChange={setActiveLine} />
+    <QuestionSplit question={question} mark={mark}>
+      <Explanation question={question} wrong={wrong} onMarkChange={setMark} />
     </QuestionSplit>
   )
 }

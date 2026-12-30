@@ -203,7 +203,8 @@ export function DataTable({
   caption?: string
   headers: string[]
   rows: string[][]
-  renderCell?: (text: string) => ReactNode
+  /** 본문 칸에는 행과 열의 순번(0부터)을 함께 넘긴다 */
+  renderCell?: (text: string, at?: { row: number; col: number }) => ReactNode
 }) {
   return (
     <div className="max-w-full overflow-x-auto rounded-xl border">
@@ -230,7 +231,7 @@ export function DataTable({
                   key={c}
                   className={cx('px-3 py-1.5 align-top tabular-nums', cell === 'NULL' && 'text-muted italic')}
                 >
-                  {renderCell(cell)}
+                  {renderCell(cell, { row: r, col: c })}
                 </td>
               ))}
             </tr>

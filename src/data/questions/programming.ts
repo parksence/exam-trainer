@@ -85,10 +85,10 @@ int main(void) {
       '연결 순서는 a → c → b이다. p->next는 c이므로 c.value가 35가 된다. 반복문에서 sum은 10, 10 * 2 + 35 = 55, 55 * 2 + 20 = 130으로 바뀐다.',
     traceSteps: [
       { line: 16, title: '연결 완성', state: 'a(10) → c(30) → b(20) → NULL' },
-      { line: 17, title: 'p->next는 c', state: 'c.value = 35' },
-      { line: 19, title: '1회전: a 방문', state: 'sum = 0 * 2 + 10 = 10' },
-      { line: 19, title: '2회전: c 방문', state: 'sum = 10 * 2 + 35 = 55' },
-      { line: 19, title: '3회전: b 방문', state: 'sum = 55 * 2 + 20 = 130' },
+      { line: 17, title: 'p->next의 값 변경', state: 'p->next는 c, c.value = 35', vars: { 'c.value': '35' } },
+      { line: 19, title: '1회전', state: 'a 방문, sum = 0 * 2 + 10 = 10', vars: { 'p->value': '10', sum: '10' } },
+      { line: 19, title: '2회전', state: 'c 방문, sum = 10 * 2 + 35 = 55', vars: { 'p->value': '35', sum: '55' } },
+      { line: 19, title: '3회전', state: 'b 방문, sum = 55 * 2 + 20 = 130', vars: { 'p->value': '20', sum: '130' } },
       { line: 22, title: '출력', state: 'c.value = 35, sum = 130' },
     ],
     tags: ['구조체', '포인터', '연결 리스트'],
@@ -164,9 +164,9 @@ int main(void) {
     explanation:
       'static 지역변수 total은 프로그램 시작 시 한 번만 10으로 초기화되고 함수가 끝나도 값이 남는다. local은 호출할 때마다 10으로 다시 만들어진다. 반환값은 차례로 22, 25, 29이고 합은 76이다.',
     traceSteps: [
-      { line: 14, title: 'counter(1)', state: 'total = 11, local = 11, 반환 22, result = 22' },
-      { line: 14, title: 'counter(2)', state: 'total = 13, local = 12, 반환 25, result = 47' },
-      { line: 14, title: 'counter(3)', state: 'total = 16, local = 13, 반환 29, result = 76' },
+      { line: 14, title: 'counter(1)', state: 'total = 11, local = 11, 반환 22, result = 22', vars: { total: '11', local: '11', result: '22' } },
+      { line: 14, title: 'counter(2)', state: 'total = 13, local = 12, 반환 25, result = 47', vars: { total: '13', local: '12', result: '47' } },
+      { line: 14, title: 'counter(3)', state: 'total = 16, local = 13, 반환 29, result = 76', vars: { total: '16', local: '13', result: '76' } },
       { line: 15, title: '출력', state: 'result = 76' },
     ],
     tags: ['static', '지역변수', '변수 수명'],
@@ -286,10 +286,10 @@ int main(void) {
     explanation:
       'swap_value는 복사된 값만 바꾸므로 x와 y는 그대로 3과 7이다. swap_ptr은 p와 q에 저장된 주소를 맞바꿔 p는 y를, q는 x를 가리킨다. 이후 *p에 10을 더하면 y가 17이 된다.',
     traceSteps: [
-      { line: 19, title: '값에 의한 호출', state: 'x = 3, y = 7', note: '복사본만 바뀐다' },
+      { line: 19, title: '값에 의한 호출', state: 'x = 3, y = 7', note: '복사본만 바뀐다', vars: { x: '3', y: '7' } },
       { line: 20, title: '첫 번째 출력', state: '3 7' },
-      { line: 21, title: '포인터 교환', state: 'p → y, q → x' },
-      { line: 22, title: '*p에 10 더하기', state: 'y = 17, x = 3' },
+      { line: 21, title: '포인터 교환', state: 'p → y (7), q → x (3)', vars: { '*p': '7', '*q': '3' } },
+      { line: 22, title: '*p에 10 더하기', state: 'y = 17, x = 3', vars: { x: '3', y: '17' } },
       { line: 23, title: '두 번째 출력', state: '3 17' },
       { line: 24, title: '세 번째 출력', state: '*p = 17, *q = 3' },
     ],
@@ -338,6 +338,145 @@ int main(void) {
       { line: 19, title: '출력', state: 'score = 28' },
     ],
     tags: ['switch', 'fall-through', '반복문'],
+  },
+  {
+    ...common,
+    id: 'prog-c-09',
+    subcategory: 'c',
+    difficulty: 3,
+    title: '동적 메모리 할당과 포인터 이동',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성, 메모리 할당은 성공한다고 가정)`,
+    code: {
+      language: 'c',
+      content: String.raw`#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int n = 4, sum = 0;
+    int *p = malloc(n * sizeof(int));
+    int *q = p;
+
+    if (p == NULL)
+        return 1;
+    for (int i = 0; i < n; i++)
+        *(p + i) = (i + 1) * 3;
+    q += 2;
+    *q = q[-1] + q[1];
+    for (int i = 0; i < n; i += 2)
+        sum += p[i];
+    printf("%d %d\n", *q, sum);
+    printf("%d\n", (int)(q - p));
+    free(p);
+    return 0;
+}`,
+    },
+    answers: ['18 21\n2'],
+    hints: ['q[-1]은 *(q - 1)과 같다', '할당한 4칸을 배열처럼 그리고 p와 q가 가리키는 칸을 따로 표시한다. 포인터끼리 빼면 바이트 수가 아니라 원소 개수가 나온다.'],
+    explanation:
+      'malloc으로 받은 4칸에 3, 6, 9, 12가 들어간다. q를 2칸 옮기면 p[2]를 가리키므로 q[-1]은 6, q[1]은 12이고 p[2]는 18로 바뀐다. sum은 p[0]과 p[2]의 합인 3 + 18 = 21이다. 같은 메모리 블록 안에서 q - p는 두 포인터 사이의 원소 개수인 2이다. 다 쓴 메모리는 free로 반납한다.',
+    traceSteps: [
+      { line: 12, title: '반복문으로 채우기 완료', state: 'p가 가리키는 칸 = {3, 6, 9, 12}', vars: { 'p[1]': '6', 'p[3]': '12' } },
+      { line: 13, title: 'q 이동', state: 'q → p[2] (값 9)', vars: { '*q': '9' } },
+      { line: 14, title: 'q가 가리키는 칸 변경', state: '*q = 6 + 12 = 18', note: 'p[2]도 같은 칸이므로 18이 된다', vars: { 'p[2]': '18' } },
+      { line: 16, title: '합계 1회전', state: 'i = 0, sum = 0 + 3 = 3', vars: { i: '0', sum: '3' } },
+      { line: 16, title: '합계 2회전', state: 'i = 2, sum = 3 + 18 = 21', vars: { i: '2', sum: '21' } },
+      { line: 18, title: '포인터의 뺄셈', state: 'q - p = 2', note: '원소 개수로 계산한다' },
+    ],
+    tags: ['동적 메모리', 'malloc', '포인터'],
+  },
+  {
+    ...common,
+    id: 'prog-c-10',
+    subcategory: 'c',
+    difficulty: 2,
+    title: '공용체와 구조체의 메모리 차이',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성, unsigned int는 4바이트)`,
+    code: {
+      language: 'c',
+      content: String.raw`#include <stdio.h>
+
+union data {
+    unsigned int n;
+    unsigned char b[4];
+};
+
+struct pair {
+    unsigned int n;
+    unsigned char b[4];
+};
+
+int main(void) {
+    union data u;
+    struct pair s = {7, {1, 2, 3, 4}};
+    int i, sum = 0;
+
+    u.n = 0x02020202;
+    for (i = 0; i < 4; i++)
+        sum += u.b[i];
+    for (i = 0; i < 4; i++)
+        u.b[i] = s.b[i] = 0;
+    printf("%d %d\n", (int)sizeof(u), (int)sizeof(s));
+    printf("%d %u %u\n", sum, u.n, s.n);
+    return 0;
+}`,
+    },
+    answers: ['4 8\n8 0 7'],
+    hints: ['공용체의 멤버는 같은 메모리를 쓴다', '공용체의 크기는 가장 큰 멤버를 기준으로, 구조체의 크기는 멤버를 모두 더해 생각한다. 16진수 두 자리가 1바이트이다.'],
+    explanation:
+      '공용체는 모든 멤버가 같은 4바이트를 공유하므로 크기가 4이고, 구조체는 멤버마다 자리가 따로 있어 4 + 4 = 8이다. u.n에 0x02020202를 넣으면 네 바이트가 모두 2라서 u.b의 합은 8이다. u.b를 0으로 채우면 같은 메모리를 보는 u.n도 0이 되지만, 구조체에서는 s.b를 바꿔도 s.n은 7 그대로이다.',
+    traceSteps: [
+      { line: 18, title: 'u.n에 대입', state: 'u의 네 바이트 = {2, 2, 2, 2}', vars: { 'u.b[0]': '2', 'u.b[3]': '2' } },
+      { line: 20, title: '바이트 합계 완료', state: 'sum = 2 + 2 + 2 + 2 = 8', vars: { sum: '8' } },
+      { line: 22, title: 'b를 0으로 채우기 완료', state: 'u.n = 0, s.n = 7', note: 'u.b는 u.n과 겹치고 s.b는 s.n과 겹치지 않는다', vars: { 'u.n': '0', 's.n': '7' } },
+      { line: 23, title: '크기 출력', state: 'sizeof(u) = 4, sizeof(s) = 8' },
+      { line: 24, title: '값 출력', state: '8 0 7' },
+    ],
+    tags: ['공용체', '구조체', 'sizeof'],
+  },
+  {
+    ...common,
+    id: 'prog-c-11',
+    subcategory: 'c',
+    difficulty: 3,
+    title: '함수 포인터 배열과 콜백',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성)`,
+    code: {
+      language: 'c',
+      content: String.raw`#include <stdio.h>
+
+int add(int a, int b) { return a + b; }
+int sub(int a, int b) { return a - b; }
+int mul(int a, int b) { return a * b; }
+
+int apply(int (*op)(int, int), int x, int y) {
+    return op(x, y) + 1;
+}
+
+int main(void) {
+    int (*table[3])(int, int) = {add, sub, mul};
+    int r = 4;
+
+    for (int i = 0; i < 3; i++)
+        r = table[i](r, i + 3);
+    printf("%d\n", r);
+    r = apply(table[1], r, 4);
+    printf("%d\n", r);
+    printf("%d\n", apply(mul, r, table[0](1, 1)));
+    return 0;
+}`,
+    },
+    answers: ['15\n12\n25'],
+    hints: ['함수 이름은 함수의 주소', 'table[i]를 그 자리에 저장된 함수 이름으로 바꿔 쓰면 일반 함수 호출이 된다. apply는 마지막에 1을 더한다.'],
+    explanation:
+      'table은 함수 포인터 3개를 담은 배열이다. 반복문은 add(4, 3) = 7, sub(7, 4) = 3, mul(3, 5) = 15를 차례로 계산한다. apply(sub, 15, 4)는 11에 1을 더한 12이다. 마지막 줄은 table[0](1, 1)이 2이므로 mul(12, 2) + 1 = 25이다.',
+    traceSteps: [
+      { line: 16, title: '1회전 (i = 0)', state: 'r = add(4, 3) = 7', vars: { r: '7' } },
+      { line: 16, title: '2회전 (i = 1)', state: 'r = sub(7, 4) = 3', vars: { r: '3' } },
+      { line: 16, title: '3회전 (i = 2)', state: 'r = mul(3, 5) = 15', vars: { r: '15' } },
+      { line: 18, title: '콜백 호출', state: 'r = sub(15, 4) + 1 = 12', vars: { r: '12' } },
+      { line: 20, title: '중첩 호출', state: 'mul(12, add(1, 1)) + 1 = 25', note: '안쪽 table[0](1, 1)을 먼저 계산한다' },
+    ],
+    tags: ['함수 포인터', '콜백', '배열'],
   },
 ]
 
@@ -478,11 +617,11 @@ public class Main {
     explanation:
       'total은 모든 객체가 공유하고 id는 객체마다 따로 있다. a와 b를 만들면 id는 1과 2, total은 2이다. a.add(3) 이후 total은 5, a.id는 4이다. c를 만들면 total과 c.id가 6이 되고, b.add(6)으로 total은 12, b.id는 8이 된다.',
     traceSteps: [
-      { line: 18, title: 'a 생성', state: 'total = 1, a.id = 1' },
-      { line: 19, title: 'b 생성', state: 'total = 2, b.id = 2' },
-      { line: 20, title: 'a.add(3)', state: 'total = 5, a.id = 4' },
-      { line: 21, title: 'c 생성', state: 'total = 6, c.id = 6' },
-      { line: 22, title: 'b.add(6)', state: 'total = 12, b.id = 8' },
+      { line: 18, title: 'a 생성', state: 'total = 1, a.id = 1', vars: { total: '1', 'a.id': '1' } },
+      { line: 19, title: 'b 생성', state: 'total = 2, b.id = 2', vars: { total: '2', 'b.id': '2' } },
+      { line: 20, title: 'a.add(3)', state: 'total = 5, a.id = 4', vars: { total: '5', 'a.id': '4' } },
+      { line: 21, title: 'c 생성', state: 'total = 6, c.id = 6', vars: { total: '6', 'c.id': '6' } },
+      { line: 22, title: 'b.add(c.id)', state: 'n = 6, total = 12, b.id = 8', vars: { total: '12', 'b.id': '8' } },
       { line: 23, title: '출력', state: '첫 줄 4 8 6, 둘째 줄 12' },
     ],
     tags: ['static', '클래스 변수', '인스턴스 변수'],
@@ -697,13 +836,162 @@ public class Main {
     explanation:
       '첫 조건은 3 > 3이 거짓이라 b++를 건너뛰고 a만 4가 된다. 둘째 조건은 4 > 3이 참이라 ++b를 건너뛰고 c가 1이 된다. 셋째 조건의 &는 양쪽을 모두 계산하므로 a는 5, b는 6이 되지만 5 > 10이 거짓이라 c는 그대로이다. d는 5 + 7 = 12이고 a는 6, b는 7이 된다.',
     traceSteps: [
-      { line: 5, title: '3 > 3은 거짓', state: 'a = 4, b = 5, c = 0', note: 'b++는 실행되지 않는다' },
-      { line: 6, title: '4 > 3은 참', state: 'a = 4, b = 5, c = 1', note: '++b는 실행되지 않는다' },
-      { line: 7, title: '참 & 거짓', state: 'a = 5, b = 6, c = 1', note: '양쪽 증감이 모두 실행된다' },
-      { line: 8, title: 'a++ + ++b', state: 'd = 5 + 7 = 12, a = 6, b = 7' },
+      { line: 5, title: '첫 번째 if', state: 'a = 4, b = 5, c = 0', note: '3 > 3이 거짓이라 b++는 실행되지 않는다', vars: { a: '4', b: '5', c: '0' } },
+      { line: 6, title: '두 번째 if', state: 'a = 4, b = 5, c = 1', note: '4 > 3이 참이라 ++b는 실행되지 않는다', vars: { a: '4', b: '5', c: '1' } },
+      { line: 7, title: '세 번째 if', state: 'a = 5, b = 6, c = 1', note: '&는 양쪽을 모두 계산하고, 참 & 거짓은 거짓이다', vars: { a: '5', b: '6', c: '1' } },
+      { line: 8, title: 'a++ + ++b', state: 'd = 5 + 7 = 12, a = 6, b = 7', vars: { a: '6', b: '7', d: '12' } },
       { line: 10, title: '출력', state: '6 7 1 12' },
     ],
     tags: ['증감연산자', '단락평가', '논리연산자'],
+  },
+  {
+    ...common,
+    id: 'prog-java-09',
+    subcategory: 'java',
+    difficulty: 3,
+    title: '제네릭 클래스와 HashMap 집계',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성)`,
+    code: {
+      language: 'java',
+      content: String.raw`import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+class Box<T> {
+    private final List<T> items = new ArrayList<>();
+    void put(T item) { items.add(item); }
+    T last() { return items.get(items.size() - 1); }
+    int size() { return items.size(); }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        String[] words = {"db", "os", "db", "net", "os", "db"};
+        Map<String, Integer> count = new HashMap<>();
+        Box<String> box = new Box<>();
+
+        for (String w : words) {
+            int c = count.getOrDefault(w, 0) + 1;
+            count.put(w, c);
+            if (c == 2) box.put(w);
+        }
+        count.remove("net");
+        System.out.println(count.get("db") + " " + count.size());
+        System.out.println(box.last() + " " + box.size());
+        System.out.println(count.get("net"));
+    }
+}`,
+    },
+    answers: ['3 2\nos 2\nnull'],
+    hints: ['getOrDefault는 키가 없을 때 두 번째 인자를 돌려준다', '단어마다 count의 값을 적고, 값이 2가 되는 순간의 단어만 box에 넣는다. 없는 키를 get하면 예외가 아니라 null이다.'],
+    explanation:
+      '단어별 개수는 db 3, os 2, net 1이다. 개수가 2가 되는 순간에만 box에 넣으므로 db, os 순서로 들어가 last()는 os, size()는 2이다. net을 지우면 count에는 db와 os만 남아 크기는 2이고, 지운 키를 get하면 null이 출력된다.',
+    traceSteps: [
+      { line: 22, title: '1번째 단어까지 처리', state: 'count = {db: 1}, box.size() = 0', vars: { c: '1', 'box.size()': '0' } },
+      { line: 22, title: '3번째 단어까지 처리', state: 'count = {db: 2, os: 1}, box = [db]', vars: { c: '2', 'box.size()': '1' } },
+      { line: 22, title: '5번째 단어까지 처리', state: 'count = {db: 2, os: 2, net: 1}, box = [db, os]', vars: { c: '2', 'box.size()': '2' } },
+      { line: 22, title: '6번째 단어까지 처리', state: 'count = {db: 3, os: 2, net: 1}, box = [db, os]', note: 'c가 3이라 box에는 넣지 않는다', vars: { c: '3', 'box.size()': '2' } },
+      { line: 24, title: 'net 삭제', state: 'count = {db: 3, os: 2}', vars: { 'count.size()': '2' } },
+      { line: 27, title: '없는 키 조회', state: 'count.get("net") = null' },
+    ],
+    tags: ['제네릭', '컬렉션', 'HashMap', 'ArrayList'],
+  },
+  {
+    ...common,
+    id: 'prog-java-10',
+    subcategory: 'java',
+    difficulty: 2,
+    title: 'Deque로 만든 스택과 큐',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성)`,
+    code: {
+      language: 'java',
+      content: String.raw`import java.util.ArrayDeque;
+import java.util.Deque;
+
+public class Main {
+    public static void main(String[] args) {
+        Deque<Integer> stack = new ArrayDeque<>();
+        Deque<Integer> queue = new ArrayDeque<>();
+        int[] data = {4, 7, 2, 9};
+
+        for (int n : data) {
+            stack.push(n);
+            queue.offer(n);
+        }
+        int r = stack.pop() * 10 + queue.poll();
+        stack.push(queue.poll());
+        queue.offer(stack.pop() + 1);
+        System.out.println(r);
+        System.out.println(stack.peek() + " " + queue.size());
+        System.out.println(queue);
+    }
+}`,
+    },
+    answers: ['94\n2 3\n[2, 9, 8]'],
+    hints: ['스택은 LIFO, 큐는 FIFO', 'push와 pop은 맨 앞에서, offer는 맨 뒤에서, poll은 맨 앞에서 일어난다. peek은 꺼내지 않고 보기만 한다.'],
+    explanation:
+      '스택의 맨 위는 마지막에 넣은 9, 큐의 맨 앞은 처음 넣은 4이므로 r은 9 * 10 + 4 = 94이다. 큐에서 7을 꺼내 스택에 넣었다가 다시 꺼내 1을 더한 8을 큐의 뒤에 넣는다. 스택에는 위에서부터 2, 7, 4가 남고, 큐는 2, 9, 8이 되어 크기는 3이다.',
+    traceSteps: [
+      { line: 12, title: '데이터 넣기 완료', state: 'stack(위부터) = [9, 2, 7, 4], queue(앞부터) = [4, 7, 2, 9]', vars: { 'stack의 맨 위': '9', 'queue의 맨 앞': '4' } },
+      { line: 14, title: '하나씩 꺼내 계산', state: 'r = 9 * 10 + 4 = 94, stack = [2, 7, 4], queue = [7, 2, 9]', vars: { r: '94' } },
+      { line: 15, title: '큐에서 스택으로 이동', state: 'stack = [7, 2, 7, 4], queue = [2, 9]', vars: { 'stack의 맨 위': '7', 'queue의 맨 앞': '2' } },
+      { line: 16, title: '스택에서 큐로 이동', state: 'stack = [2, 7, 4], queue = [2, 9, 8]', vars: { 'stack의 맨 위': '2', 'queue의 맨 뒤': '8' } },
+      { line: 18, title: '두 번째 출력', state: '맨 위 2, 큐의 크기 3', note: 'peek은 값을 꺼내지 않는다' },
+    ],
+    tags: ['스택', '큐', 'Deque', '컬렉션'],
+  },
+  {
+    ...common,
+    id: 'prog-java-11',
+    subcategory: 'java',
+    difficulty: 3,
+    title: '스레드의 join과 스트림',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성)`,
+    code: {
+      language: 'java',
+      content: String.raw`import java.util.Arrays;
+import java.util.List;
+
+class Worker implements Runnable {
+    static int total = 0;
+    private final int n;
+    Worker(int n) { this.n = n; }
+    public void run() {
+        for (int i = 1; i <= n; i++) total += i;
+        System.out.println("W" + n + " " + total);
+    }
+}
+
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        List<Integer> list = Arrays.asList(3, 4, 2);
+        for (int n : list) {
+            Thread t = new Thread(new Worker(n));
+            t.start();
+            t.join();
+        }
+        int even = list.stream()
+            .filter(x -> x % 2 == 0)
+            .map(x -> x * x)
+            .reduce(1, (a, b) -> a + b);
+        System.out.println(even + " " + Worker.total);
+    }
+}`,
+    },
+    answers: ['W3 6\nW4 16\nW2 19\n21 19'],
+    hints: ['join은 스레드가 끝날 때까지 기다린다', 'start 바로 뒤에 join이 있어 스레드는 한 번에 하나씩 실행된다. reduce의 첫 인자 1은 누적의 시작값이다.'],
+    explanation:
+      '반복할 때마다 start한 스레드를 join으로 기다리므로 실행 순서가 3, 4, 2로 정해진다. static 변수 total은 모든 Worker가 공유하여 6, 6 + 10 = 16, 16 + 3 = 19로 쌓인다. 스트림은 짝수 4와 2를 제곱한 16과 4를 시작값 1에 더해 21을 만든다.',
+    traceSteps: [
+      { line: 9, title: '첫 번째 스레드의 반복 완료', state: 'n = 3, total = 0 + 1 + 2 + 3 = 6', note: 'W3 6 출력', vars: { total: '6' } },
+      { line: 9, title: '두 번째 스레드의 반복 완료', state: 'n = 4, total = 6 + 10 = 16', note: 'W4 16 출력', vars: { total: '16' } },
+      { line: 9, title: '세 번째 스레드의 반복 완료', state: 'n = 2, total = 16 + 3 = 19', note: 'W2 19 출력', vars: { total: '19' } },
+      { line: 23, title: '짝수만 남기기', state: '4, 2' },
+      { line: 25, title: '제곱하여 누적', state: '1 + 16 + 4 = 21', note: '시작값 1을 빠뜨리지 않는다', vars: { even: '21' } },
+      { line: 26, title: '출력', state: '21 19' },
+    ],
+    tags: ['스레드', 'join()', '람다', '스트림'],
   },
 ]
 
@@ -830,11 +1118,11 @@ print(a is c, len(c), len(d))`,
     explanation:
       '기본인자 리스트는 함수를 정의할 때 한 번 만들어져 계속 재사용된다. 따라서 a와 c는 같은 리스트이고 최종값은 [1, 3]이다. b는 새 리스트를 넘겼으므로 [2]이다. d는 슬라이싱으로 만든 복사본이라 9를 추가해도 c의 길이는 2로 유지된다.',
     traceSteps: [
-      { line: 5, title: 'add(1)', state: '기본 리스트 = [1], a → 기본 리스트' },
-      { line: 6, title: 'add(2, [])', state: 'b = [2]', note: '기본 리스트와 무관' },
-      { line: 7, title: 'add(3)', state: '기본 리스트 = [1, 3], c → 기본 리스트', note: 'a도 [1, 3]으로 보인다' },
+      { line: 5, title: 'add(1)', state: '기본 리스트 = [1], a → 기본 리스트', vars: { a: '[1]' } },
+      { line: 6, title: 'add(2, [])', state: 'b = [2]', note: '기본 리스트와 무관', vars: { b: '[2]' } },
+      { line: 7, title: 'add(3)', state: '기본 리스트 = [1, 3], c → 기본 리스트', note: 'a도 [1, 3]으로 보인다', vars: { a: '[1, 3]', c: '[1, 3]' } },
       { line: 8, title: '슬라이싱 복사', state: 'd = [1, 3] (새 리스트)' },
-      { line: 9, title: 'd에만 추가', state: 'd = [1, 3, 9], c = [1, 3]' },
+      { line: 9, title: 'd에만 추가', state: 'd = [1, 3, 9], c = [1, 3]', vars: { c: '[1, 3]', d: '[1, 3, 9]' } },
       { line: 13, title: '마지막 출력', state: 'a is c = True, len(c) = 2, len(d) = 3' },
     ],
     tags: ['기본인자', '참조', '얕은 복사'],
@@ -970,13 +1258,160 @@ print(total)`,
       'a는 1, b는 [2, 3, 4], c는 5를 받은 뒤 a와 c가 교환된다. zip은 (2, 0), (3, 1), (4, 2)를 만든다. k가 2일 때는 더하지 않으므로 첫 쌍에서 0 + 1, 둘째 쌍에서 1, 셋째 쌍에서 3을 더해 합은 5이다.',
     traceSteps: [
       { line: 1, title: '별표 언패킹', state: 'a = 1, b = [2, 3, 4], c = 5' },
-      { line: 2, title: '값 교환', state: 'a = 5, c = 1' },
-      { line: 6, title: 'i = 2, j = 0', state: 'k = 0, 1 → total = 1' },
-      { line: 6, title: 'i = 3, j = 1', state: 'k = 1, 2(건너뜀) → total = 2' },
-      { line: 6, title: 'i = 4, j = 2', state: 'k = 2(건너뜀), 3 → total = 5' },
+      { line: 2, title: '값 교환', state: 'a = 5, c = 1', vars: { a: '5', c: '1' } },
+      { line: 6, title: '첫 번째 쌍의 반복 완료', state: 'i = 2, j = 0, k = 0, 1 → total = 1', vars: { i: '2', j: '0', total: '1' } },
+      { line: 6, title: '두 번째 쌍의 반복 완료', state: 'i = 3, j = 1, k = 1, 2(건너뜀) → total = 2', vars: { i: '3', j: '1', total: '2' } },
+      { line: 6, title: '세 번째 쌍의 반복 완료', state: 'i = 4, j = 2, k = 2(건너뜀), 3 → total = 5', vars: { i: '4', j: '2', total: '5' } },
       { line: 11, title: '출력', state: '첫 줄 5 [2, 3, 4] 1, 둘째 줄 5' },
     ],
     tags: ['언패킹', 'zip', '중첩 반복문', 'continue'],
+  },
+  {
+    ...common,
+    id: 'prog-py-09',
+    subcategory: 'python',
+    difficulty: 3,
+    title: '스택으로 괄호 짝 검사',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성)`,
+    code: {
+      language: 'python',
+      content: String.raw`from collections import deque
+
+def check(text):
+    pair = {")": "(", "]": "["}
+    stack = []
+    depth = 0
+    for ch in text:
+        if ch in "([":
+            stack.append(ch)
+            depth = max(depth, len(stack))
+        elif not stack or stack.pop() != pair[ch]:
+            return "NO", depth
+    return "NO" if stack else "OK", depth
+
+q = deque(["()[]", "([)]", "(("])
+q.rotate(1)
+q.append(q.popleft() + "))")
+while q:
+    print(*check(q.popleft()))`,
+    },
+    answers: ['OK 1\nNO 2\nOK 2'],
+    hints: ['rotate(1)은 맨 뒤 원소를 맨 앞으로 옮긴다', '여는 괄호는 쌓고, 닫는 괄호를 만나면 맨 위에서 꺼내 짝을 비교한다. depth는 스택이 가장 높았을 때의 크기이다.'],
+    explanation:
+      'rotate(1) 뒤에 맨 앞으로 온 ((를 꺼내 ))를 붙여 맨 뒤에 넣는다. ()[]는 한 번에 하나씩만 쌓여 깊이가 1이다. ([)]는 )를 만났을 때 맨 위가 [라서 짝이 맞지 않아 NO이고 그때까지의 깊이는 2이다. (())는 짝이 모두 맞아 OK이고 깊이는 2이다.',
+    traceSteps: [
+      { line: 16, title: '오른쪽으로 한 칸 회전', state: "q = ['((', '()[]', '([)]']", vars: { 'q[0]': '((' } },
+      { line: 17, title: '꺼내서 이어 붙인 뒤 다시 넣기', state: "q = ['()[]', '([)]', '(())']", vars: { 'q[0]': '()[]', 'q[-1]': '(())' } },
+      { line: 13, title: '첫 번째 문자열 검사 끝', state: 'len(stack) = 0, depth = 1', note: 'OK 1 출력', vars: { depth: '1', 'len(stack)': '0' } },
+      { line: 12, title: '두 번째 문자열 검사 중단', state: "꺼낸 값 '['와 pair[')'] = '('가 다름, len(stack) = 1, depth = 2", note: 'NO 2 출력', vars: { depth: '2', 'len(stack)': '1' } },
+      { line: 13, title: '세 번째 문자열 검사 끝', state: 'len(stack) = 0, depth = 2', note: 'OK 2 출력', vars: { depth: '2', 'len(stack)': '0' } },
+    ],
+    tags: ['스택', 'Deque', '괄호 검사'],
+  },
+  {
+    ...common,
+    id: 'prog-py-10',
+    subcategory: 'python',
+    difficulty: 3,
+    title: '제너레이터와 데코레이터',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성)`,
+    code: {
+      language: 'python',
+      content: String.raw`def trace(func):
+    def wrapper(*args):
+        result = func(*args)
+        print("call", result)
+        return result + 1
+    return wrapper
+
+def gen(n):
+    total = 0
+    while n > 0:
+        total += n
+        yield total
+        n -= 2
+
+@trace
+def add(a, b):
+    return a + b
+
+g = gen(5)
+x = next(g)
+y = add(x, next(g))
+print(x, y)
+print(list(g))`,
+    },
+    answers: ['call 13\n5 14\n[9]'],
+    hints: ['yield에서 멈췄다가 다음 next에서 이어진다', '@trace를 붙이면 add를 부를 때 wrapper가 실행된다. list(g)는 아직 꺼내지 않은 값만 모은다.'],
+    explanation:
+      'gen(5)는 5, 5 + 3 = 8, 8 + 1 = 9를 차례로 만들어 낸다. x는 5이고 두 번째 next는 8이므로 원래 add의 결과는 13이다. wrapper가 이 값을 출력하고 1을 더해 돌려주므로 y는 14이다. 이미 두 개를 꺼냈으므로 list(g)에는 마지막 값 9만 남는다.',
+    traceSteps: [
+      { line: 20, title: '첫 번째 next', state: 'n = 5, total = 5, x = 5', vars: { x: '5' } },
+      { line: 12, title: '두 번째 next', state: 'n = 3, total = 5 + 3 = 8', note: '멈춘 yield 다음 줄부터 이어서 실행한다', vars: { n: '3', total: '8' } },
+      { line: 3, title: 'wrapper에서 원래 함수 호출', state: 'result = 5 + 8 = 13', note: 'call 13 출력', vars: { result: '13' } },
+      { line: 21, title: '반환값 저장', state: 'y = 13 + 1 = 14', vars: { y: '14' } },
+      { line: 12, title: '세 번째 yield', state: 'n = 1, total = 8 + 1 = 9', vars: { n: '1', total: '9' } },
+      { line: 23, title: '남은 값 모으기', state: 'list(g) = [9]' },
+    ],
+    tags: ['제너레이터', '데코레이터', 'yield'],
+  },
+  {
+    ...common,
+    id: 'prog-py-11',
+    subcategory: 'python',
+    difficulty: 3,
+    title: '클래스 상속과 super()',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성)`,
+    code: {
+      language: 'python',
+      content: String.raw`class Account:
+    rate = 2
+
+    def __init__(self, money):
+        self.money = money
+
+    def add(self, n):
+        self.money += n * self.rate
+        return self
+
+    def show(self):
+        return f"{self.name()}:{self.money}"
+
+    def name(self):
+        return "A"
+
+class Vip(Account):
+    rate = 3
+
+    def __init__(self, money):
+        super().__init__(money + 10)
+
+    def add(self, n):
+        super().add(n)
+        self.money += 1
+        return self
+
+    def name(self):
+        return "V" + super().name()
+
+a = Account(10).add(5)
+v = Vip(10).add(5).add(1)
+print(a.show())
+print(v.show())`,
+    },
+    answers: ['A:20\nVA:40'],
+    hints: ['self는 실제 객체를 가리킨다', '부모의 add를 실행하더라도 self.rate는 실제 객체의 클래스부터 찾는다. show 안의 self.name()도 마찬가지이다.'],
+    explanation:
+      'a는 10 + 5 * 2 = 20이다. v는 생성할 때 10이 더해져 20에서 시작한다. 부모의 add 안에서도 self.rate는 Vip의 3이므로 add(5)는 15와 1을 더해 36, add(1)은 3과 1을 더해 40이 된다. show는 부모의 메서드이지만 self.name()은 Vip의 것이 실행되어 V 뒤에 부모의 A가 붙는다.',
+    traceSteps: [
+      { line: 31, title: 'a의 add(5) 완료', state: 'a.money = 10 + 5 * 2 = 20', vars: { 'a.money': '20' } },
+      { line: 21, title: 'v 생성', state: 'v.money = 10 + 10 = 20', vars: { 'v.money': '20' } },
+      { line: 24, title: 'v의 add(5): 부모 메서드 실행', state: 'v.money = 20 + 5 * 3 = 35', note: 'self.rate는 Vip.rate인 3', vars: { 'v.money': '35' } },
+      { line: 25, title: 'v의 add(5): 나머지 실행', state: 'v.money = 36', vars: { 'v.money': '36' } },
+      { line: 25, title: 'v의 add(1) 완료', state: 'v.money = 36 + 1 * 3 + 1 = 40', vars: { 'v.money': '40' } },
+      { line: 29, title: 'name() 재정의', state: '"V" + "A" = VA', note: 'VA:40 출력' },
+    ],
+    tags: ['상속', 'super', '오버라이딩'],
   },
 ]
 
