@@ -32,7 +32,7 @@ export function parseRoute(hash: string, lastTrack: ExamTrackId = 'eip-practical
 
 export const routeHash = ({ track, view }: Route): string => `#${track}/${view}`
 
-export const APP_NAME = 'IT 자격증 합격 트레이너'
+export const APP_NAME = 'Nody Pass'
 export const APP_TITLE = `${APP_NAME} · 정처기 실기·필기·CKA`
 
 /** 검색 결과에 나오는 첫 화면의 제목은 그대로 두고, 나머지 화면에는 트랙과 화면 이름을 앞에 붙인다. */

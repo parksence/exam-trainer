@@ -98,7 +98,7 @@ export const TRACKS: Record<ExamTrackId, ExamTrackConfig> = {
     features: {
       ncsDomains: false,
       calcDrill: false,
-      fixedSets: false,
+      fixedSets: true,
       openBookDocs: [
         { label: 'Kubernetes 문서', url: 'https://kubernetes.io/docs/', hud: 'Kubernetes 문서' },
         { label: 'Gateway API 문서', url: 'https://gateway-api.sigs.k8s.io/', hud: 'Gateway API' },

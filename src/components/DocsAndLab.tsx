@@ -1,4 +1,5 @@
 import { BookOpenText, ChevronDown, ExternalLink, Search, Terminal } from 'lucide-react'
+import { EXTERNAL_LABS } from '../lib/ckaSim.ts'
 import type { DocsRef, OpenBookDoc } from '../types/exam.ts'
 import { CodeBlock } from './CodeBlock.tsx'
 import { cx } from './ui.tsx'
@@ -52,8 +53,22 @@ export function LocalLab({ script }: { script: string }) {
       </summary>
       <div className="space-y-2 border-t p-3">
         <p className="text-xs text-muted">
-          Docker와 kind, kubectl이 설치된 컴퓨터에서 한 줄씩 실행해 보세요. 마지막 줄은 연습용 클러스터를 지웁니다.
+          로컬 kind 또는 아래 온라인 클러스터(KodeKloud·Killercoda)에서 한 줄씩 실행해 보세요.
         </p>
+        <div className="flex flex-wrap gap-1.5">
+          {EXTERNAL_LABS.map((lab) => (
+            <a
+              key={lab.url}
+              href={lab.url}
+              target="_blank"
+              rel="noopener"
+              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-control bg-sunken px-2.5 text-xs font-semibold text-accent hover:underline md:min-h-7"
+            >
+              {lab.label}
+              <ExternalLink size={12} aria-hidden />
+            </a>
+          ))}
+        </div>
         <CodeBlock code={script} language="bash" />
       </div>
     </details>

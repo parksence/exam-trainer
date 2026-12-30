@@ -2,6 +2,7 @@ import type { TrackContent } from '../content.ts'
 import { ARCH } from './arch.ts'
 import { CHEATSHEETS } from './cheatsheets.ts'
 import { FLASHCARDS } from './flashcards.ts'
+import { CKA_MOCK_SETS } from './mockSets.ts'
 import { NET } from './net.ts'
 import { STORAGE } from './storage.ts'
 import { TROUBLESHOOT } from './troubleshoot.ts'
@@ -12,5 +13,5 @@ export const CKA: TrackContent = {
   questions: [...TROUBLESHOOT, ...ARCH, ...NET, ...WORKLOADS, ...STORAGE],
   flashcards: FLASHCARDS,
   cheatsheets: CHEATSHEETS,
-  mockSets: [],
+  mockSets: CKA_MOCK_SETS,
 }

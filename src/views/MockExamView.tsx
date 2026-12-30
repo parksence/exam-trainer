@@ -1,6 +1,7 @@
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Flag, Printer, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, Flag, Printer, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { CategoryIcon } from '../components/category.tsx'
+import { CkaWorkspace } from '../components/CkaWorkspace.tsx'
 import { OpenBookBar, OpenBookLinks } from '../components/DocsAndLab.tsx'
 import {
   AnswerCompare,
@@ -13,10 +14,12 @@ import { Scratchpad } from '../components/Scratchpad.tsx'
 import { Badge, Button, ConfirmDialog, cx, Panel, Segmented } from '../components/ui.tsx'
 import { CATEGORIES, CATEGORY_BY_ID } from '../data/categories.ts'
 import type { LoadedStore } from '../hooks/useExamStore.ts'
+import { downloadText } from '../lib/download.ts'
 import { type PrintExam, toPrintExam } from '../lib/examPrint.ts'
 import type { MockSessionStore } from '../hooks/useMockSession.ts'
 import { examSetLabel, formatClock, formatDateTime, formatDuration } from '../lib/format.ts'
 import { deadlineOf, elapsedTick, examSections, isAnswered, type MockSession, setStats } from '../lib/mock.ts'
+import { buildWrongNotesMarkdown, wrongEntriesFromRecord } from '../lib/wrongNotes.ts'
 import {
   EXAM_PRESETS,
   type ExamPreset,
@@ -186,8 +189,9 @@ function ExamStart({
         <section>
           <h2 className="px-1 text-[15px] font-bold">회차별 고정 모의고사 (1~{mockSets.length}회)</h2>
           <p className="mb-2 px-1 text-xs text-muted">
-            회차마다 문항이 정해져 있고 서로 겹치지 않습니다. 출제 비중은 모두 8:3:4:5이며, 프린터 버튼으로 종이
-            시험지와 해설지를 뽑을 수 있습니다.
+            {track.id === 'cka'
+              ? '실제 CKA 시험과 같은 17문항(120분 · 비중 5:4:3:3:2)으로 구성했고 회차끼리 문항이 겹치지 않습니다.'
+              : '회차마다 문항이 정해져 있고 서로 겹치지 않습니다. 출제 비중은 모두 8:3:4:5이며, 프린터 버튼으로 종이 시험지와 해설지를 뽑을 수 있습니다.'}
           </p>
           <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {mockSets.map((set) => {
@@ -382,6 +386,31 @@ function ExamRunner({
     window.scrollTo(0, 0)
   }
 
+  const toggleFlag = () => {
+    mock.update((s) => ({
+      flags: flagged ? s.flags.filter((f) => f !== id) : [...s.flags, id],
+    }))
+  }
+
+  // 모의고사 단축키: Alt+←/→ 문항 이동, Alt+F 다시 확인 토글
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        if (current > 0) move(current - 1)
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        if (current < total - 1) move(current + 1)
+      } else if (e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        toggleFlag()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
   const plateButton = (qid: string, i: number) => {
     const done = isAnswered(session, qid)
     const flag = session.flags.includes(qid)
@@ -486,61 +515,77 @@ function ExamRunner({
         )}
       </div>
 
-      <Panel>
-        <header className="mb-3 flex items-start justify-between gap-2">
-          <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:min-h-9">
-            {/* 제목과 세부 과목이 풀이의 힌트가 되므로 채점이 끝난 결과 화면에서만 보여 준다. */}
-            <h2 className="text-lg leading-snug font-bold whitespace-nowrap tabular-nums">
-              문제 {current + 1} / {total}
-            </h2>
-            {session.setId && <Badge tone="accent">{examSetLabel(session.setId)}</Badge>}
-            <Badge>{Math.round(points * 100) / 100}점</Badge>
-            {sections && <Badge>{CATEGORY_BY_ID[question.category].label}</Badge>}
-          </div>
-          <Button
-            aria-pressed={flagged}
-            variant={flagged ? 'warn' : 'secondary'}
-            className="shrink-0"
-            onClick={() =>
-              mock.update((s) => ({
-                flags: flagged ? s.flags.filter((f) => f !== id) : [...s.flags, id],
-              }))
-            }
-          >
-            <Flag size={16} aria-hidden className={cx(flagged && 'fill-current')} />
-            다시 확인
-          </Button>
-        </header>
-        <QuestionSplit key={id} question={question}>
-          <AnswerInput
-            question={question}
-            value={session.answers[id] ?? ''}
-            onChange={(value) => mock.update((s) => ({ answers: { ...s.answers, [id]: value } }))}
-            onSubmit={() => move(current + 1)}
-            memoryKey={`${session.id}:${id}`}
-          />
-          <div className="flex justify-between gap-2">
-            <Button disabled={current === 0} onClick={() => move(current - 1)}>
-              <ChevronLeft size={16} aria-hidden />
-              이전 문항
+      {store.track.id === 'cka' ? (
+        <CkaWorkspace
+          key={id}
+          question={question}
+          value={session.answers[id] ?? ''}
+          onChange={(value) => mock.update((s) => ({ answers: { ...s.answers, [id]: value } }))}
+          mode="mock"
+          examMeta={{
+            index: current,
+            total,
+            points,
+            flagged,
+            onToggleFlag: toggleFlag,
+            onPrev: () => move(current - 1),
+            onNext: () => move(current + 1),
+            onSubmit: () => setDialog('submit'),
+          }}
+        />
+      ) : (
+        <Panel>
+          <header className="mb-3 flex items-start justify-between gap-2">
+            <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:min-h-9">
+              {/* 제목과 세부 과목이 풀이의 힌트가 되므로 채점이 끝난 결과 화면에서만 보여 준다. */}
+              <h2 className="text-lg leading-snug font-bold whitespace-nowrap tabular-nums">
+                문제 {current + 1} / {total}
+              </h2>
+              {session.setId && <Badge tone="accent">{examSetLabel(session.setId)}</Badge>}
+              <Badge>{Math.round(points * 100) / 100}점</Badge>
+              {sections && <Badge>{CATEGORY_BY_ID[question.category].label}</Badge>}
+            </div>
+            <Button
+              aria-pressed={flagged}
+              variant={flagged ? 'warn' : 'secondary'}
+              className="shrink-0"
+              onClick={toggleFlag}
+            >
+              <Flag size={16} aria-hidden className={cx(flagged && 'fill-current')} />
+              다시 확인
             </Button>
-            {current === total - 1 ? (
-              <Button variant="primary" onClick={() => setDialog('submit')}>
-                제출하기
+          </header>
+          <QuestionSplit key={id} question={question}>
+            <AnswerInput
+              question={question}
+              value={session.answers[id] ?? ''}
+              onChange={(value) => mock.update((s) => ({ answers: { ...s.answers, [id]: value } }))}
+              onSubmit={() => move(current + 1)}
+              memoryKey={`${session.id}:${id}`}
+            />
+            <div className="flex justify-between gap-2">
+              <Button disabled={current === 0} onClick={() => move(current - 1)}>
+                <ChevronLeft size={16} aria-hidden />
+                이전 문항
               </Button>
-            ) : (
-              <Button onClick={() => move(current + 1)}>
-                다음 문항
-                <ChevronRight size={16} aria-hidden />
-              </Button>
-            )}
-          </div>
-          <Scratchpad
-            storageKey={`${session.id}:${id}`}
-            defaultTab={question.code && question.code.language !== 'yaml' ? 'table' : 'memo'}
-          />
-        </QuestionSplit>
-      </Panel>
+              {current === total - 1 ? (
+                <Button variant="primary" onClick={() => setDialog('submit')}>
+                  제출하기
+                </Button>
+              ) : (
+                <Button onClick={() => move(current + 1)}>
+                  다음 문항
+                  <ChevronRight size={16} aria-hidden />
+                </Button>
+              )}
+            </div>
+            <Scratchpad
+              storageKey={`${session.id}:${id}`}
+              defaultTab={question.code && question.code.language !== 'yaml' ? 'table' : 'memo'}
+            />
+          </QuestionSplit>
+        </Panel>
+      )}
 
       <ConfirmDialog
         open={dialog === 'submit'}
@@ -612,6 +657,22 @@ function ExamResult({
             <Button variant="primary" disabled={wrongCount === 0} onClick={onReviewWrong}>
               틀린 문제 복습하러 가기
             </Button>
+            {wrongCount > 0 && (
+              <Button
+                onClick={() => {
+                  const entries = wrongEntriesFromRecord(record, store.byId)
+                  const md = buildWrongNotesMarkdown(
+                    `${store.track.shortName} 모의고사 오답 노트`,
+                    store.track,
+                    entries,
+                  )
+                  downloadText(md, `nody-pass-${store.track.id}-wrong-notes.md`)
+                }}
+              >
+                <Download size={16} aria-hidden />
+                오답 노트 (.md)
+              </Button>
+            )}
             <Button
               onClick={() =>
                 onPrint(

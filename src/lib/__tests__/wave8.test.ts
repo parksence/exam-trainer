@@ -602,8 +602,8 @@ describe('트랙별 주소', () => {
   })
 
   it('제목에 트랙과 화면을 함께 쓴다', () => {
-    expect(APP_TITLE).toBe('IT 자격증 합격 트레이너 · 정처기 실기·필기·CKA')
+    expect(APP_TITLE).toBe('Nody Pass · 정처기 실기·필기·CKA')
     expect(pageTitle({ track: 'eip-practical', view: 'dashboard' })).toBe(APP_TITLE)
-    expect(pageTitle({ track: 'eip-written', view: 'practice' })).toBe('정처기 필기 · 문제풀이 · IT 자격증 합격 트레이너')
+    expect(pageTitle({ track: 'eip-written', view: 'practice' })).toBe('정처기 필기 · 문제풀이 · Nody Pass')
   })
 })

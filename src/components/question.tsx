@@ -2,6 +2,7 @@ import { Check, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, type Ref, useState } from 'react'
 import { CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
 import { blankLabels, isBlankType, joinBlanks, splitBlanks } from '../lib/blanks.ts'
+import { diffLines, diffTokens } from '../lib/diff.ts'
 import { TYPE_LABELS } from '../lib/format.ts'
 import { evaluateRubric } from '../lib/grading.ts'
 import type { Flashcard, Question } from '../types/exam.ts'
@@ -219,21 +220,93 @@ export function AnswerCompare({
       : splitBlanks(answer, labels.length)
           .map((cell, i) => `${labels[i]} ${cell.trim() || '(미응답)'}`)
           .join('\n')
+  const showDiff =
+    !correct &&
+    userAnswer.trim() !== '' &&
+    (question.type === 'cli-command' || labels.length > 0 || isMultilineAnswer(question))
+
   return (
-    <dl className="grid gap-2 sm:grid-cols-2">
-      <div className={cx(box, correct ? 'bg-ok-soft' : 'bg-bad-soft')}>
-        <dt className={cx('text-xs font-semibold', correct ? 'text-ok' : 'text-bad')}>내 답</dt>
-        <dd className="mt-0.5 font-mono text-sm break-words whitespace-pre-wrap">
-          {userAnswer.trim() === '' ? <span className="text-sub">미응답</span> : show(userAnswer)}
-        </dd>
+    <div className="space-y-2">
+      <dl className="grid gap-2 sm:grid-cols-2">
+        <div className={cx(box, correct ? 'bg-ok-soft' : 'bg-bad-soft')}>
+          <dt className={cx('text-xs font-semibold', correct ? 'text-ok' : 'text-bad')}>내 답</dt>
+          <dd className="mt-0.5 font-mono text-sm break-words whitespace-pre-wrap">
+            {userAnswer.trim() === '' ? <span className="text-sub">미응답</span> : show(userAnswer)}
+          </dd>
+        </div>
+        <div className={cx(box, 'bg-sunken')}>
+          <dt className="text-xs font-semibold text-sub">정답</dt>
+          <dd className="mt-0.5 font-mono text-sm font-semibold break-words whitespace-pre-wrap">
+            {show(question.answers[0]!)}
+          </dd>
+        </div>
+      </dl>
+      {showDiff && (
+        <AnswerDiff
+          isCli={question.type === 'cli-command'}
+          userText={show(userAnswer)}
+          expectedText={show(question.answers[0]!)}
+        />
+      )}
+    </div>
+  )
+}
+
+function AnswerDiff({ isCli, userText, expectedText }: { isCli: boolean; userText: string; expectedText: string }) {
+  if (isCli) {
+    const { userSegments, expectedSegments } = diffTokens(userText, expectedText)
+    return (
+      <div className="rounded-xl border bg-surface px-3 py-2 text-xs">
+        <p className="mb-1 font-semibold text-sub">명령어 차이 비교</p>
+        <div className="space-y-1 font-mono text-[12.5px] leading-relaxed break-all">
+          <div>
+            <span className="mr-1.5 font-sans text-[11px] font-bold text-bad">내 입력</span>
+            {userSegments.map((seg, i) => (
+              <span
+                key={i}
+                className={cx(
+                  'mr-1 inline-block rounded px-1',
+                  seg.kind === 'removed' ? 'bg-bad-soft text-bad line-through' : 'text-sub',
+                )}
+              >
+                {seg.text}
+              </span>
+            ))}
+          </div>
+          <div>
+            <span className="mr-1.5 font-sans text-[11px] font-bold text-ok">기준 답</span>
+            {expectedSegments.map((seg, i) => (
+              <span
+                key={i}
+                className={cx(
+                  'mr-1 inline-block rounded px-1',
+                  seg.kind === 'added' ? 'bg-ok-soft font-bold text-ok' : 'text-sub',
+                )}
+              >
+                {seg.text}
+              </span>
+            ))}
+          </div>
+        </div>
       </div>
-      <div className={cx(box, 'bg-sunken')}>
-        <dt className="text-xs font-semibold text-sub">정답</dt>
-        <dd className="mt-0.5 font-mono text-sm font-semibold break-words whitespace-pre-wrap">
-          {show(question.answers[0]!)}
-        </dd>
+    )
+  }
+  const rows = diffLines(userText, expectedText)
+  if (rows.every((r) => r.same)) return null
+  return (
+    <div className="rounded-xl border bg-surface px-3 py-2 text-xs">
+      <p className="mb-1 font-semibold text-sub">줄 단위 차이 비교</p>
+      <div className="space-y-1 font-mono text-[12px]">
+        {rows
+          .filter((r) => !r.same)
+          .map((r) => (
+            <div key={r.lineNumber} className="grid gap-1 rounded-lg bg-sunken/70 px-2 py-1 sm:grid-cols-2">
+              <span className="text-bad break-all">- {r.userLine || '(비어 있음)'}</span>
+              <span className="font-semibold text-ok break-all">+ {r.expectedLine || '(비어 있음)'}</span>
+            </div>
+          ))}
       </div>
-    </dl>
+    </div>
   )
 }
 

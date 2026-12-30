@@ -288,7 +288,10 @@ function TrackApp({
         ref={mainRef}
         id="main-content"
         tabIndex={-1}
-        className="scroll-mt-14 outline-none mx-auto max-w-6xl px-3 py-3 md:px-4 md:py-4"
+        className={cx(
+          'scroll-mt-14 outline-none mx-auto px-3 py-3 md:px-4 md:py-4',
+          store.track.id === 'cka' && (view === 'mock' || view === 'practice') ? 'max-w-[1360px]' : 'max-w-6xl',
+        )}
       >
         {view === 'dashboard' && (
           <DashboardView

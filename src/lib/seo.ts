@@ -3,9 +3,9 @@ import { DEFAULT_TRACK } from '../data/tracks.ts'
 import type { Cheatsheet, CheatsheetSection, ExamTrackConfig } from '../types/exam.ts'
 
 export const SITE = 'https://exam.hjparkk.com'
-const APP_NAME = 'IT 자격증 합격 트레이너'
+const APP_NAME = 'Nody Pass'
 /** 공유 이미지에 적힌 글자 */
-const IMAGE_ALT = 'IT 자격증 합격 트레이너. 정처기 실기, 2027 정처기 필기, CKA'
+const IMAGE_ALT = 'Nody Pass (노디패스). 정처기 실기, 2027 정처기 필기, CKA'
 const bookName = (track: ExamTrackConfig): string => `${track.name} 요약집`
 /** 앱에서 그 시험의 화면을 여는 주소. 실기는 예전부터 쓰던 짧은 주소를 유지한다. */
 const appLink = (track: ExamTrackConfig, view: 'practice' | 'study'): string =>

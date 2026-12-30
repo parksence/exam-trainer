@@ -22,7 +22,7 @@ export const MATCH_MODE_LABELS: Record<MatchMode, string> = {
 }
 
 /** 고정 모의고사의 회차 이름. */
-export const examSetLabel = (setId: string): string => `고정 ${setId.replace(/^set-/, '')}회`
+export const examSetLabel = (setId: string): string => `고정 ${setId.replace(/^(?:cka-)?set-/, '')}회`
 
 export function formatDuration(totalSec: number): string {
   const h = Math.floor(totalSec / 3600)

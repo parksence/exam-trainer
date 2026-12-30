@@ -1,5 +1,6 @@
-import { Bookmark, Check, ChevronLeft, ChevronRight, Footprints, Lightbulb, Printer, RefreshCw, TrendingUp, Undo2, X } from 'lucide-react'
+import { Bookmark, Check, ChevronLeft, ChevronRight, Download, Footprints, Lightbulb, Printer, RefreshCw, TrendingUp, Undo2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { CkaWorkspace } from '../components/CkaWorkspace.tsx'
 import { AnswerCompare, AnswerInput, Explanation, QuestionBadges, QuestionSplit } from '../components/question.tsx'
 import type { LineMark } from '../components/CodeBlock.tsx'
 import { Scratchpad } from '../components/Scratchpad.tsx'
@@ -22,6 +23,7 @@ import { NCS_BY_ID } from '../data/ncsDomains.ts'
 import { CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
 import { QUESTION_META } from '../data/questions/meta.ts'
 import type { LoadedStore } from '../hooks/useExamStore.ts'
+import { downloadText } from '../lib/download.ts'
 import { MAX_PRINT_QUESTIONS, practicePrintTitle, type PrintExam, toPrintExam } from '../lib/examPrint.ts'
 import { isBlankType } from '../lib/blanks.ts'
 import { isShortcut } from '../lib/gestures.ts'
@@ -31,6 +33,7 @@ import { loadPracticeSession, saveDraft, savePosition } from '../lib/practiceSes
 import { buildDailySession } from '../lib/srs.ts'
 import { hasTag, TREND_TAG } from '../lib/tags.ts'
 import { varSteps } from '../lib/trace.ts'
+import { buildWrongNotesMarkdown, wrongEntriesFromProgress } from '../lib/wrongNotes.ts'
 import type { Question, QuestionProgress } from '../types/exam.ts'
 
 const MODES: ReadonlyArray<SegmentOption<PracticeMode>> = [
@@ -246,6 +249,18 @@ export function PracticeView({
           <Printer size={16} aria-hidden />
           시험지 인쇄
         </Button>
+        {filters.mode === 'wrong' && list.length > 0 && (
+          <Button
+            onClick={() => {
+              const entries = wrongEntriesFromProgress(store.questions, store.state.progress)
+              const md = buildWrongNotesMarkdown(`${store.track.shortName} 오답 노트`, store.track, entries)
+              downloadText(md, `nody-pass-${store.track.id}-wrong-notes.md`)
+            }}
+          >
+            <Download size={16} aria-hidden />
+            오답 노트 (.md)
+          </Button>
+        )}
         {list.length > MAX_PRINT_QUESTIONS && (
           <p className="col-span-2 text-xs text-muted">
             시험지에는 이 목록의 앞 {MAX_PRINT_QUESTIONS}문항만 들어갑니다.
@@ -490,6 +505,54 @@ function PracticeCard({
         </Button>
       </header>
 
+      {store.track.id === 'cka' && result === null ? (
+        <div className="space-y-3">
+          <CkaWorkspace
+            key={question.id}
+            question={question}
+            value={answer}
+            onChange={(v) => {
+              setAnswer(v)
+              saveDraft(question.id, v, store.local)
+              setEmptyWarning(false)
+            }}
+            mode="practice"
+            onSubmitAnswer={submit}
+          />
+          {emptyWarning && (
+            <p role="alert" className="text-sm text-bad">
+              터미널에서 명령을 실행하거나 YAML/답안을 입력한 뒤 제출하세요.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" onClick={submit} className="flex-1 md:flex-none md:px-6">
+              채점 제출
+            </Button>
+            {hintCount < 2 && (
+              <Button onClick={() => setHintCount(hintCount + 1)}>
+                <Lightbulb size={16} aria-hidden />
+                힌트 {hintCount + 1} 보기
+              </Button>
+            )}
+            <Button variant="ghost" onClick={giveUp}>
+              모르겠어요
+            </Button>
+          </div>
+          <p role="status" className={cx('text-sm text-sub', !undone && 'sr-only')}>
+            {undone && '기록을 취소했습니다. 이어서 답을 써 보세요.'}
+          </p>
+          {hintCount > 0 && (
+            <ol className="space-y-1.5" aria-live="polite">
+              {question.hints.slice(0, hintCount).map((hint, i) => (
+                <li key={i} className="rounded-xl bg-warn-soft px-3 py-2 text-sm">
+                  <span className="mr-1.5 font-semibold text-warn">힌트 {i + 1}</span>
+                  {hint}
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      ) : (
       <QuestionSplit question={question} mark={mark}>
         {result === null ? (
           <>
@@ -612,6 +675,7 @@ function PracticeCard({
           </>
         )}
       </QuestionSplit>
+      )}
     </article>
   )
 }
