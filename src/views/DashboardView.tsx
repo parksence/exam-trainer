@@ -1,12 +1,13 @@
 import { AlertCircle, ChevronRight, RotateCcw, Target, Timer } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { CategoryIcon } from '../components/category.tsx'
+import { StudyPlanBar } from '../components/StudyPlanBar.tsx'
 import { Badge, Button, cx, Panel, ProgressBar } from '../components/ui.tsx'
 import { CATEGORIES, CATEGORY_BY_ID } from '../data/questions/index.ts'
 import type { ExamStore } from '../hooks/useExamStore.ts'
 import { formatDateTime, formatDuration } from '../lib/format.ts'
 import { buildPracticeList, DEFAULT_FILTERS, type PracticeFilters } from '../lib/practice.ts'
-import { buildReviewQueue, PASS_SCORE, type ScoreEstimate } from '../lib/srs.ts'
+import { buildDailySession, buildReviewQueue, PASS_SCORE, type ScoreEstimate } from '../lib/srs.ts'
 import type { CategoryId } from '../types/exam.ts'
 
 function QuickAction({
@@ -80,7 +81,8 @@ export function DashboardView({
   onPractice: (filters: PracticeFilters) => void
   onOpenMock: (recordId?: string) => void
 }) {
-  const { progress, mockExams } = store.state
+  const { progress, mockExams, studyPlan } = store.state
+  const daily = buildDailySession(store.questions, progress, studyPlan)
   const waiting = buildReviewQueue(store.questions, progress, { includeNew: false }).length
   const wrong = buildPracticeList(store.questions, progress, { ...DEFAULT_FILTERS, mode: 'wrong' }).length
   const history = [...mockExams].sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt))
@@ -96,6 +98,8 @@ export function DashboardView({
   return (
     <div className="space-y-4">
       <h1 className="sr-only">대시보드</h1>
+
+      <StudyPlanBar plan={studyPlan} daily={daily} onChange={store.setStudyPlan} />
 
       <Panel>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

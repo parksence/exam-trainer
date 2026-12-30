@@ -1,24 +1,36 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { QUESTIONS } from '../data/questions/index.ts'
-import { deadlineOf, type MockSession, parseSession } from '../lib/mock.ts'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  addTimeSpent,
+  deadlineOf,
+  type MockSession,
+  parseSession,
+  pruneSession,
+} from '../lib/mock.ts'
 import { generateMockExam } from '../lib/srs.ts'
+import type { Question } from '../types/exam.ts'
 
 const SESSION_KEY = 'exam-trainer:mock-session'
-const KNOWN_IDS = new Set(QUESTIONS.map((q) => q.id))
+/** 문항 시간을 저장하는 간격. 매초 저장하지 않되, 창이 갑자기 닫혀도 이만큼만 잃는다. */
+const TIME_FLUSH_SEC = 5
 
 function load(): MockSession | null {
   try {
-    return parseSession(localStorage.getItem(SESSION_KEY), KNOWN_IDS)
+    return parseSession(localStorage.getItem(SESSION_KEY))
   } catch {
     return null
   }
 }
 
 /** 응시 중인 모의고사. 다른 탭 화면으로 이동해도 시간이 흐르고, 마감되면 자동 제출한다. */
-export function useMockSession(onSubmit: (session: MockSession, expired: boolean) => void) {
-  const [session, setSession] = useState<MockSession | null>(load)
+export function useMockSession(
+  questions: ReadonlyMap<string, Question>,
+  onSubmit: (session: MockSession, expired: boolean) => void,
+) {
+  const [stored, setSession] = useState<MockSession | null>(load)
   const [saveFailed, setSaveFailed] = useState(false)
-  const latest = useRef(session)
+  const latest = useRef(stored)
+  /** 아직 세션에 더하지 않은 문항 시간(초) */
+  const pending = useRef<{ id: string; seconds: number } | null>(null)
   const submitRef = useRef(onSubmit)
   useEffect(() => {
     submitRef.current = onSubmit
@@ -36,38 +48,71 @@ export function useMockSession(onSubmit: (session: MockSession, expired: boolean
     }
   }, [])
 
+  /** 모아 둔 문항 시간을 더한 최신 세션. */
+  const settle = useCallback((): MockSession | null => {
+    const waiting = pending.current
+    pending.current = null
+    return latest.current && waiting
+      ? addTimeSpent(latest.current, waiting.id, waiting.seconds)
+      : latest.current
+  }, [])
+
+  // 응시하는 동안 직접 만든 문제를 지웠으면 시험에서도 뺀다.
+  const session = useMemo(() => stored && pruneSession(stored, questions), [stored, questions])
+  useEffect(() => {
+    // 렌더링 뒤에 입력한 답을 덮지 않도록 화면의 값이 아니라 최신 세션을 고친다.
+    if (session !== stored && latest.current) set(pruneSession(latest.current, questions))
+  }, [session, stored, questions, set])
+
   const start = useCallback(
-    (limitSec: number | null) =>
+    (limitSec: number | null, pool: Question[], recentQuestionIds: string[]) => {
+      pending.current = null
       set({
         id: `exam-${crypto.randomUUID()}`,
         startedAt: new Date().toISOString(),
         limitSec,
-        questionIds: generateMockExam(QUESTIONS).map((q) => q.id),
+        questionIds: generateMockExam(pool, { recentQuestionIds }).map((q) => q.id),
         answers: {},
         flags: [],
         current: 0,
-      }),
+      })
+    },
     [set],
   )
 
   const update = useCallback(
     (change: (s: MockSession) => Partial<MockSession>) => {
-      if (latest.current) set({ ...latest.current, ...change(latest.current) })
+      const current = settle()
+      if (current) set({ ...current, ...change(current) })
     },
-    [set],
+    [set, settle],
+  )
+
+  /** 문항을 보고 있던 시간을 더한다. */
+  const addTime = useCallback(
+    (id: string, seconds: number) => {
+      if (!latest.current || seconds <= 0) return
+      if (pending.current && pending.current.id !== id) set(settle())
+      pending.current = { id, seconds: (pending.current?.seconds ?? 0) + seconds }
+      if (pending.current.seconds >= TIME_FLUSH_SEC) set(settle())
+    },
+    [set, settle],
   )
 
   const submit = useCallback(
     (expired = false) => {
-      const current = latest.current
+      const current = settle()
       if (!current) return
       set(null)
       submitRef.current(current, expired)
     },
-    [set],
+    [set, settle],
   )
 
-  const discard = useCallback(() => set(null), [set])
+  const discard = useCallback(() => {
+    pending.current = null
+    set(null)
+  }, [set])
 
   const deadline = session ? deadlineOf(session) : null
   useEffect(() => {
@@ -81,7 +126,7 @@ export function useMockSession(onSubmit: (session: MockSession, expired: boolean
     return () => clearInterval(timer)
   }, [deadline, submit])
 
-  return { session, saveFailed, start, update, submit, discard }
+  return { session, saveFailed, start, update, addTime, submit, discard }
 }
 
 export type MockSessionStore = ReturnType<typeof useMockSession>

@@ -210,6 +210,13 @@ function describeMerge(current: AppState, incoming: AppState): string[] {
       ['추가', s.examsAdded],
       ['갱신', s.examsUpdated],
     ]),
+    line('암기 카드', [
+      ['추가', s.cardsAdded],
+      ['갱신', s.cardsUpdated],
+    ]),
+    ...(incoming.studyPlan
+      ? [`학습 계획: ${s.planImported ? '백업의 시험일과 하루 목표를 가져옴' : '지금 설정 유지'}`]
+      : []),
   ]
 }
 
@@ -257,8 +264,8 @@ function BackupSection({ store }: { store: ExamStore }) {
       <h2 className="mb-2 px-1 text-[15px] font-bold">데이터 백업과 복원</h2>
       <Panel className="space-y-3">
         <p className="text-sm text-sub">
-          풀이 기록, 메모, 모의고사 기록, 나만의 문제가 백업됩니다. 암기 카드의 숙지 상태는 들어가지
-          않습니다.
+          풀이 기록, 메모, 모의고사 기록, 나만의 문제가 백업됩니다. 암기 카드 숙지 상태와 학습 계획까지
+          함께 백업됩니다.
         </p>
         <p className="text-sm font-medium tabular-nums">
           {lastBackupAt ? `마지막 백업: ${formatStamp(lastBackupAt)}` : '아직 백업한 적이 없습니다'}
@@ -304,7 +311,8 @@ function BackupSection({ store }: { store: ExamStore }) {
             <p className="font-semibold">{incoming.name}</p>
             <p className="mt-0.5">
               풀이 기록 {Object.keys(incoming.state.progress).length}개, 나만의 문제{' '}
-              {incoming.state.customQuestions.length}개, 모의고사 {incoming.state.mockExams.length}회
+              {incoming.state.customQuestions.length}개, 모의고사 {incoming.state.mockExams.length}회,
+              암기 카드 {Object.keys(incoming.state.flashcards).length}장
             </p>
             <h3 className="mt-2 font-semibold">병합하면 이렇게 바뀝니다</h3>
             <ul className="mt-0.5 list-disc pl-5 tabular-nums">
@@ -401,7 +409,7 @@ function ResetSection({ onReset }: { onReset: (keepCustomQuestions: boolean) => 
       >
         <p>
           풀이 기록, 메모, 모의고사 기록, 진행 중인 시험, 암기 카드 상태
-          {keep ? '를 지웁니다.' : '와 나만의 문제를 모두 지웁니다.'} 되돌릴 수 없으니 필요하면 먼저
+          {keep ? '를 지웁니다.' : ', 학습 계획, 나만의 문제를 모두 지웁니다.'} 되돌릴 수 없으니 필요하면 먼저
           백업하세요.
         </p>
       </ConfirmDialog>

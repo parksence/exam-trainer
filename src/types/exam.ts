@@ -71,17 +71,40 @@ export interface QuestionProgress {
   lastResult: AttemptResult
   bookmarked: boolean
   note?: string
-  /** 북마크나 메모를 마지막으로 바꾼 시각. 다른 기기의 기록과 합칠 때 쓴다 */
+  /** 메모를 마지막으로 바꾼 시각 */
   metaUpdatedAt?: string
+  /** 북마크를 마지막으로 바꾼 시각. 다른 기기의 기록과 합칠 때 최신 쪽을 고르는 데 쓴다 */
+  bookmarkUpdatedAt?: string
 }
 
 export type ProgressMap = Record<string, QuestionProgress>
+
+export type CardStatus = 'unknown' | 'unsure' | 'known'
+
+export interface FlashcardProgress {
+  status: CardStatus
+  /** 복습 박스 0~5. 문제와 같은 간격을 쓴다 */
+  box: number
+  nextReviewAt: string
+  updatedAt: string
+}
+
+export type FlashcardMap = Record<string, FlashcardProgress>
+
+export interface StudyPlan {
+  /** 시험일 (YYYY-MM-DD, 현지 날짜) */
+  examDate?: string
+  /** 하루 목표 문항 수. 0이면 제한 없음 */
+  dailyLimit: number
+}
 
 export interface MockExamAnswer {
   questionId: string
   userAnswer: string
   isCorrect: boolean
   selfOverridden?: boolean
+  /** 이 문항을 보고 있던 시간(초) */
+  timeSpentSec?: number
 }
 
 export interface MockExamRecord {

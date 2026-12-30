@@ -1,6 +1,7 @@
 import { Bookmark, Check, ChevronLeft, ChevronRight, Lightbulb, RefreshCw, Undo2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AnswerCompare, AnswerInput, Explanation, QuestionBadges, QuestionSplit } from '../components/question.tsx'
+import { goalText } from '../components/StudyPlanBar.tsx'
 import {
   Badge,
   Button,
@@ -9,15 +10,18 @@ import {
   EmptyState,
   FIELD_CLASS,
   Panel,
+  ProgressBar,
   Segmented,
   type SegmentOption,
   Select,
 } from '../components/ui.tsx'
 import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
 import type { ExamStore } from '../hooks/useExamStore.ts'
+import { isShortcut } from '../lib/gestures.ts'
 import { gradeAnswer, type GradeResult } from '../lib/grading.ts'
 import { buildPracticeList, type PracticeFilters, type PracticeMode } from '../lib/practice.ts'
 import { loadPracticeSession, saveDraft, savePosition } from '../lib/practiceSession.ts'
+import { buildDailySession } from '../lib/srs.ts'
 import type { Question, QuestionProgress } from '../types/exam.ts'
 
 const MODES: ReadonlyArray<SegmentOption<PracticeMode>> = [
@@ -36,6 +40,10 @@ const EMPTY_MESSAGES: Record<PracticeMode, string> = {
   custom: '직접 만든 문제가 없습니다. 내 문제 화면에서 추가할 수 있습니다.',
 }
 
+/** 영역이나 난이도를 따로 고르지 않은 스마트 복습에만 하루 목표를 적용한다. */
+const isDaily = (f: PracticeFilters) =>
+  f.mode === 'srs' && f.category === 'all' && f.subcategory === 'all' && f.difficulty === 0
+
 type Outcome = 'correct' | 'wrong' | 'self-correct'
 
 export function PracticeView({
@@ -50,29 +58,47 @@ export function PracticeView({
   initialFilters: PracticeFilters
   focusId?: string
 }) {
-  const makeIds = (filters: PracticeFilters) =>
-    buildPracticeList(store.questions, store.state.progress, filters).map((q) => q.id)
+  const daily = buildDailySession(store.questions, store.state.progress, store.state.studyPlan)
+  const makeIds = (filters: PracticeFilters, beyondGoal: boolean) =>
+    (isDaily(filters) && !beyondGoal
+      ? daily.today
+      : buildPracticeList(store.questions, store.state.progress, filters)
+    ).map((q) => q.id)
 
   const [filters, setFilters] = useState(initialFilters)
+  // 목표를 넘겨 풀던 문제로 돌아왔으면 목표에서 끊지 않는다.
+  const [beyondGoal, setBeyondGoal] = useState(
+    () =>
+      isDaily(initialFilters) &&
+      daily.queue.some((q) => q.id === focusId) &&
+      !daily.today.some((q) => q.id === focusId),
+  )
   // 풀자마자 목록에서 사라지지 않도록 필터를 바꿀 때만 목록을 새로 만든다.
-  const [ids, setIds] = useState(() => makeIds(initialFilters))
+  const [ids, setIds] = useState(() => makeIds(initialFilters, beyondGoal))
   const [index, setIndex] = useState(() => Math.max(0, focusId ? ids.indexOf(focusId) : 0))
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({})
   const [retry, setRetry] = useState(0)
+  /** Enter로 넘어왔으면 바로 답을 쓸 수 있게 입력란에 초점을 둔다. */
+  const [focusInput, setFocusInput] = useState(false)
   const topRef = useRef<HTMLDivElement>(null)
 
   const list = ids.flatMap((id) => store.byId.get(id) ?? [])
   const question = list[index]
   const finished = list.length > 0 && index >= list.length
 
-  const rebuild = (next: PracticeFilters) => {
+  const goalReached = isDaily(filters) && !beyondGoal && daily.completed
+
+  const rebuild = (next: PracticeFilters, beyond = false) => {
     setFilters(next)
-    setIds(makeIds(next))
+    setBeyondGoal(beyond)
+    setIds(makeIds(next, beyond))
+    setFocusInput(false)
     setIndex(0)
     setOutcomes({})
   }
-  const move = (next: number) => {
+  const move = (next: number, viaKeyboard = false) => {
     setIndex(next)
+    setFocusInput(viaKeyboard)
     if ((topRef.current?.getBoundingClientRect().top ?? 0) < 0) {
       topRef.current?.scrollIntoView({ block: 'start' })
     }
@@ -94,6 +120,11 @@ export function PracticeView({
     return o === undefined ? '' : o === 'wrong' ? ' (오답)' : ' (정답)'
   }
   const solved = Object.values(outcomes)
+  const continueButton = (
+    <Button variant="primary" onClick={() => rebuild(filters, true)}>
+      오늘 목표 완료 · 계속 풀기
+    </Button>
+  )
 
   return (
     <div className="space-y-3">
@@ -173,6 +204,22 @@ export function PracticeView({
         </Select>
       </div>
 
+      {isDaily(filters) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1">
+          <span className="text-sm font-semibold tabular-nums">{goalText(daily)}</span>
+          {daily.goal > 0 && (
+            <span className="min-w-24 flex-1">
+              <ProgressBar
+                value={Math.min(100, (daily.done / daily.goal) * 100)}
+                label="오늘 목표 진행률"
+                tone={daily.completed ? 'ok' : 'accent'}
+              />
+            </span>
+          )}
+          {goalReached && question && continueButton}
+        </div>
+      )}
+
       {list.length > 0 && (
         <nav aria-label="문제 이동" ref={topRef} className="flex scroll-mt-16 items-center gap-2">
           <Button aria-label="이전 문제" disabled={index === 0} onClick={() => move(index - 1)}>
@@ -202,14 +249,23 @@ export function PracticeView({
             key={`${question.id}:${retry}`}
             question={question}
             store={store}
+            active={active}
+            focusInput={focusInput}
             onOutcome={(o) =>
               setOutcomes(({ [question.id]: _old, ...others }) =>
                 o === null ? others : { ...others, [question.id]: o },
               )
             }
             onRetry={() => setRetry(retry + 1)}
-            onNext={() => move(index + 1)}
+            onNext={(viaKeyboard) => move(index + 1, viaKeyboard)}
           />
+        ) : goalReached ? (
+          <EmptyState title="오늘 목표를 채웠습니다">
+            <p className="text-sm text-muted">
+              오늘 {daily.done}문항을 풀었습니다. 더 풀거나 내일 이어서 할 수 있습니다.
+            </p>
+            {continueButton}
+          </EmptyState>
         ) : finished ? (
           <EmptyState title="목록의 마지막입니다">
             <p className="text-sm text-muted">
@@ -237,16 +293,20 @@ export function PracticeView({
 function PracticeCard({
   question,
   store,
+  active,
+  focusInput,
   onOutcome,
   onRetry,
   onNext,
 }: {
   question: Question
   store: ExamStore
+  active: boolean
+  focusInput: boolean
   /** null이면 기록을 취소한 것이다. */
   onOutcome: (outcome: Outcome | null) => void
   onRetry: () => void
-  onNext: () => void
+  onNext: (viaKeyboard: boolean) => void
 }) {
   const progress = store.state.progress[question.id]
   const [answer, setAnswer] = useState(() => loadPracticeSession().drafts[question.id] ?? '')
@@ -266,6 +326,25 @@ function PracticeCard({
     if (result) resultRef.current?.focus()
     else if (undone) inputRef.current?.focus()
   }, [result, undone])
+
+  useEffect(() => {
+    if (focusInput) inputRef.current?.focus()
+    // 문제를 처음 보여 줄 때 한 번만 옮긴다.
+  }, [])
+
+  const graded = result !== null
+  useEffect(() => {
+    if (!active || !graded) return
+    const onKey = (e: KeyboardEvent) => {
+      // 제출할 때 누른 Enter를 계속 누르고 있어도 넘어가지 않게 한다.
+      if (e.key !== 'Enter' || e.repeat || !isShortcut(e)) return
+      if ((e.target as Element).closest('button, a, summary')) return
+      e.preventDefault()
+      onNext(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   const finish = (graded: GradeResult) => {
     const outcome = graded.isCorrect ? 'correct' : 'wrong'
@@ -416,7 +495,7 @@ function PracticeCard({
             </div>
             <AnswerCompare question={question} userAnswer={answer} correct={passed ?? false} />
             <div className="flex flex-wrap gap-2">
-              <Button variant="primary" onClick={onNext}>
+              <Button variant="primary" aria-keyshortcuts="Enter" onClick={() => onNext(false)}>
                 다음 문제
                 <ChevronRight size={16} aria-hidden />
               </Button>
@@ -425,7 +504,14 @@ function PracticeCard({
                 <Button onClick={accept}>정답으로 인정 (자가 채점)</Button>
               )}
             </div>
-            <Explanation question={question} onActiveLineChange={setActiveLine} />
+            <p className="hidden text-xs text-muted md:block">
+              Enter로 다음 문제{question.traceSteps?.length ? ', 좌우 화살표로 풀이 단계 이동' : ''}
+            </p>
+            <Explanation
+              question={question}
+              wrong={!passed}
+              onActiveLineChange={setActiveLine}
+            />
             <NoteField
               key={progress?.note ?? ''}
               note={progress?.note ?? ''}

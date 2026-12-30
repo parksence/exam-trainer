@@ -243,10 +243,10 @@ describe('메모와 북마크 병합', () => {
   })
 
   it('북마크는 양쪽에 변경 시각이 있으면 최근 쪽, 한쪽이라도 없으면 남긴다', () => {
-    const on = attempt('q', 'correct', T3, { bookmarked: true, metaUpdatedAt: T1.toISOString() })
-    const off = attempt('q', 'correct', T1, { bookmarked: false, metaUpdatedAt: T2.toISOString() })
+    const on = attempt('q', 'correct', T3, { bookmarked: true, bookmarkUpdatedAt: T1.toISOString() })
+    const off = attempt('q', 'correct', T1, { bookmarked: false, bookmarkUpdatedAt: T2.toISOString() })
     expect(mergeOne(on, off)).toMatchObject({ bookmarked: false, lastAttemptAt: T3.toISOString() })
-    expect(mergeOne(off, on).metaUpdatedAt).toBe(T2.toISOString())
+    expect(mergeOne(off, on).bookmarkUpdatedAt).toBe(T2.toISOString())
     const legacy = attempt('q', 'correct', T1, { bookmarked: true })
     expect(mergeOne(legacy, off).bookmarked).toBe(true)
     expect(mergeOne(off, legacy).bookmarked).toBe(true)
@@ -303,6 +303,9 @@ describe('summarizeMerge', () => {
       questionsUpdated: 1,
       examsAdded: 1,
       examsUpdated: 0,
+      cardsAdded: 0,
+      cardsUpdated: 0,
+      planImported: false,
     })
   })
 
@@ -311,7 +314,7 @@ describe('summarizeMerge', () => {
     const merged = mergeStates(emptyState(), incoming)
     const { notesKept, ...changes } = summarizeMerge(merged, incoming)
     expect(notesKept).toBe(1)
-    expect(Object.values(changes).every((n) => n === 0)).toBe(true)
+    expect(Object.values(changes).every((n) => !n)).toBe(true)
   })
 })
 

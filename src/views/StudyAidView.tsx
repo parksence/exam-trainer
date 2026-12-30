@@ -16,10 +16,12 @@ import {
 import { CHEATSHEETS } from '../data/cheatsheets.ts'
 import { FLASHCARDS } from '../data/flashcards.ts'
 import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
-import type { CardStatus, FlashcardStore } from '../hooks/useFlashcards.ts'
+import type { FlashcardStore } from '../hooks/useFlashcards.ts'
 import { searchCheatsheets } from '../lib/cheatsearch.ts'
+import { CARD_STATUSES, isCardDue } from '../lib/flashcards.ts'
+import { isShortcut, swipeDirection } from '../lib/gestures.ts'
 import { shuffle } from '../lib/srs.ts'
-import type { CategoryId, Flashcard } from '../types/exam.ts'
+import type { CardStatus, CategoryId, Flashcard } from '../types/exam.ts'
 
 type CategoryFilter = CategoryId | 'all'
 
@@ -69,7 +71,7 @@ export function StudyAidView({ cards }: { cards: FlashcardStore }) {
 
 // ---------- 암기 카드 ----------
 
-type StatusFilter = 'all' | 'review' | 'known'
+type StatusFilter = 'all' | 'due' | 'review' | 'known'
 
 const STATUS_BADGE: Record<CardStatus, { tone: 'ok' | 'warn' | 'bad'; label: string }> = {
   known: { tone: 'ok', label: '알아요' },
@@ -80,11 +82,11 @@ const STATUS_BADGE: Record<CardStatus, { tone: 'ok' | 'warn' | 'bad'; label: str
 function FlashcardDeck({ store }: { store: FlashcardStore }) {
   const select = (category: CategoryFilter, filter: StatusFilter): Flashcard[] =>
     FLASHCARDS.filter((c) => {
-      const s = store.status[c.id]
-      return (
-        (category === 'all' || c.category === category) &&
-        (filter === 'all' || (filter === 'known' ? s === 'known' : s === 'unknown' || s === 'unsure'))
-      )
+      if (category !== 'all' && c.category !== category) return false
+      const p = store.progress[c.id]
+      if (filter === 'due') return isCardDue(p)
+      if (filter === 'review') return p !== undefined && p.status !== 'known'
+      return filter === 'all' || p?.status === 'known'
     })
 
   const [category, setCategory] = useState<CategoryFilter>('all')
@@ -105,27 +107,47 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
     setFlipped(false)
   }
 
-  // 초점이 다른 조작 요소에 없을 때도 Space로 뒤집는다.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== ' ' || e.target !== document.body || index >= deck.length) return
-      e.preventDefault()
-      setFlipped((f) => !f)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [index, deck.length])
-
   const card = deck[index]
-  const status = card && store.status[card.id]
+  const status = card && store.progress[card.id]?.status
   const scope = FLASHCARDS.filter((c) => category === 'all' || c.category === category)
-  const known = scope.filter((c) => store.status[c.id] === 'known').length
+  const known = scope.filter((c) => store.progress[c.id]?.status === 'known').length
+  const due = scope.filter((c) => isCardDue(store.progress[c.id])).length
 
   const rate = (value: CardStatus) => {
     if (!card) return
     store.rate(card.id, value)
     go(index + 1)
     cardRef.current?.focus()
+  }
+  const goBack = () => {
+    if (index > 0) go(index - 1)
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!card || e.repeat || !isShortcut(e)) return
+      const rating = flipped ? CARD_STATUSES[['1', '2', '3'].indexOf(e.key)] : undefined
+      if (e.key === ' ') {
+        // 버튼에 초점이 있으면 브라우저가 그 버튼을 누르게 둔다.
+        if ((e.target as Element).closest('button, a, summary')) return
+        setFlipped(!flipped)
+      } else if (e.key === 'ArrowLeft') goBack()
+      else if (e.key === 'ArrowRight') go(index + 1)
+      else if (rating) rate(rating)
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const touchStart = useRef<{ x: number; y: number } | null>(null)
+  const onSwipe = (dx: number, dy: number) => {
+    const direction = swipeDirection(dx, dy)
+    if (!direction) return
+    if (flipped) rate(direction === 'left' ? 'unknown' : 'known')
+    else if (direction === 'left') go(index + 1)
+    else goBack()
   }
 
   return (
@@ -149,6 +171,7 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
           }}
         >
           <option value="all">전체</option>
+          <option value="due">복습 필요 ({due})</option>
           <option value="review">모름·애매</option>
           <option value="known">암기 완료</option>
         </Select>
@@ -166,7 +189,7 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
         <div>
           <div className="mb-1 flex justify-between text-xs text-muted tabular-nums">
             <span>
-              암기 완료 {known} / {scope.length}
+              암기 완료 {known} / {scope.length} · 복습 대기 {due}장
             </span>
             {card && (
               <span>
@@ -183,7 +206,21 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
               ref={cardRef}
               type="button"
               onClick={() => setFlipped(!flipped)}
-              className="flex min-h-64 w-full flex-col rounded-3xl border bg-surface p-5 text-left shadow-lift transition-all duration-150 active:scale-[0.99] sm:p-6"
+              onTouchStart={(e) => {
+                const t = e.touches[0]
+                // 두 손가락 확대는 밀기로 보지 않는다.
+                touchStart.current = t && e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null
+              }}
+              onTouchCancel={() => {
+                touchStart.current = null
+              }}
+              onTouchEnd={(e) => {
+                const from = touchStart.current
+                const to = e.changedTouches[0]
+                touchStart.current = null
+                if (from && to) onSwipe(to.clientX - from.x, to.clientY - from.y)
+              }}
+              className="flex min-h-64 touch-pan-y w-full flex-col rounded-3xl border bg-surface p-5 text-left shadow-lift transition-all duration-150 active:scale-[0.99] sm:p-6"
             >
               <span className="flex w-full flex-wrap items-center gap-1">
                 <Badge tone="accent">
@@ -216,7 +253,14 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
                 )}
               </span>
               <span className="text-xs text-muted">
-                {flipped ? '누르면 질문으로 돌아갑니다' : '누르거나 Space 키로 정답 보기'}
+                <span className="md:hidden">
+                  {flipped ? '왼쪽으로 밀면 몰라요, 오른쪽은 알아요' : '누르면 정답, 좌우로 밀면 이동'}
+                </span>
+                <span className="hidden md:inline">
+                  {flipped
+                    ? '1 몰라요, 2 애매해요, 3 알아요 · Space로 질문 보기'
+                    : 'Space로 정답 보기 · 좌우 화살표로 이동'}
+                </span>
               </span>
             </button>
             {flipped ? (
@@ -242,7 +286,7 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
           </>
         ) : (
           <Panel>
-            <EmptyState title={deck.length === 0 ? '조건에 맞는 카드가 없습니다' : '카드를 모두 봤습니다'}>
+            <EmptyState title={deck.length === 0 ? (filter === 'due' ? '지금 복습할 카드가 없습니다' : '조건에 맞는 카드가 없습니다') : '카드를 모두 봤습니다'}>
               {deck.length > 0 && (
                 <Button variant="primary" onClick={() => open(select(category, filter))}>
                   처음부터 다시 보기

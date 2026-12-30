@@ -16,7 +16,7 @@ import {
 import { buildPracticeList, DEFAULT_FILTERS } from '../practice.ts'
 import { parseInline, parsePrompt } from '../prompt.ts'
 import { createRng, generateMockExam, recordAttempt } from '../srs.ts'
-import { parseExport, serializeState } from '../storage.ts'
+import { emptyState, parseExport, serializeState } from '../storage.ts'
 
 const byId = new Map(QUESTIONS.map((q) => [q.id, q]))
 const get = (id: string): Question => byId.get(id)!
@@ -146,7 +146,7 @@ describe('모의고사 채점', () => {
     const revised = reviseLastAttempt(p, 'self-correct')
     expect(revised).toMatchObject({ attempts: 1, correctCount: 1, streak: 1, box: 1 })
     expect(reviseLastAttempt(revised, 'wrong')).toEqual(p)
-    const state = { progress: { [p.questionId]: revised }, customQuestions: [], mockExams: [record] }
+    const state = { ...emptyState(), progress: { [p.questionId]: revised }, mockExams: [record] }
     expect(parseExport(serializeState(state)).ok).toBe(true)
   })
 

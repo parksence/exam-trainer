@@ -1,42 +1,13 @@
-import { useCallback, useState } from 'react'
+import type { CardStatus, FlashcardMap } from '../types/exam.ts'
+import type { ExamStore } from './useExamStore.ts'
 
-const FLASHCARD_KEY = 'exam-trainer:flashcards'
-
-export type CardStatus = 'unknown' | 'unsure' | 'known'
-type StatusMap = Record<string, CardStatus>
-
-function load(): StatusMap {
-  try {
-    const data: unknown = JSON.parse(localStorage.getItem(FLASHCARD_KEY) ?? '{}')
-    if (typeof data !== 'object' || data === null) return {}
-    return Object.fromEntries(
-      Object.entries(data).filter(([, v]) => v === 'unknown' || v === 'unsure' || v === 'known'),
-    ) as StatusMap
-  } catch {
-    return {}
-  }
+export interface FlashcardStore {
+  progress: FlashcardMap
+  rate: (id: string, status: CardStatus) => void
 }
 
-export function useFlashcards() {
-  const [status, setStatus] = useState<StatusMap>(load)
-  const [saveFailed, setSaveFailed] = useState(false)
-
-  const save = useCallback((next: StatusMap) => {
-    setStatus(next)
-    try {
-      localStorage.setItem(FLASHCARD_KEY, JSON.stringify(next))
-      setSaveFailed(false)
-    } catch {
-      setSaveFailed(true)
-    }
-  }, [])
-
-  return {
-    status,
-    saveFailed,
-    rate: (id: string, value: CardStatus) => save({ ...status, [id]: value }),
-    reset: () => save({}),
-  }
-}
-
-export type FlashcardStore = ReturnType<typeof useFlashcards>
+/** 암기 카드 화면이 쓰는 부분만 학습 상태에서 꺼낸다. 저장과 백업은 useExamStore가 맡는다. */
+export const useFlashcards = (store: ExamStore): FlashcardStore => ({
+  progress: store.state.flashcards,
+  rate: store.rateCard,
+})

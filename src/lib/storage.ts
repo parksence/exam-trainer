@@ -1,24 +1,34 @@
 import type {
   CategoryId,
+  FlashcardMap,
+  FlashcardProgress,
   MockExamRecord,
   ProgressMap,
   Question,
   QuestionProgress,
+  StudyPlan,
   Subcategory,
 } from '../types/exam.ts'
+import { CARD_STATUSES, migrateLegacyCards } from './flashcards.ts'
+import { parseLocalDate } from './studyPlan.ts'
 
 export const STORAGE_KEY = 'exam-trainer:state'
 export const BACKUP_KEY = 'exam-trainer:corrupt-backup'
 /** 격리 건수와 오류 요약. 원본은 BACKUP_KEY에 따로 둔다. */
 export const REPORT_KEY = 'exam-trainer:corrupt-report'
 export const LAST_BACKUP_KEY = 'exam-trainer:last-backup-at'
+/** 암기 카드 상태를 따로 저장하던 예전 키. 처음 한 번 AppState로 옮기고 지운다. */
+export const LEGACY_FLASHCARD_KEY = 'exam-trainer:flashcards'
 export const EXPORT_APP_ID = 'exam-trainer'
-export const SCHEMA_VERSION = 1
+/** v1에는 암기 카드와 학습 계획이 없다. */
+export const SCHEMA_VERSION = 2
 
 export interface AppState {
   progress: ProgressMap
   customQuestions: Question[]
   mockExams: MockExamRecord[]
+  flashcards: FlashcardMap
+  studyPlan?: StudyPlan
 }
 
 export interface ExportFile extends AppState {
@@ -32,7 +42,12 @@ export type ParseResult = { ok: true; state: AppState } | { ok: false; errors: s
 /** localStorage 중 실제로 쓰는 부분. 테스트에서 대체할 수 있다. */
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
-export const emptyState = (): AppState => ({ progress: {}, customQuestions: [], mockExams: [] })
+export const emptyState = (): AppState => ({
+  progress: {},
+  customQuestions: [],
+  mockExams: [],
+  flashcards: {},
+})
 
 export const SUBCATEGORIES_BY_CATEGORY: Record<CategoryId, readonly Subcategory[]> = {
   programming: ['c', 'java', 'python'],
@@ -144,6 +159,9 @@ function validateProgress(key: string, value: unknown): string[] {
   if (p.metaUpdatedAt !== undefined && !isDate(p.metaUpdatedAt)) {
     errors.push('metaUpdatedAt은 ISO 날짜여야 합니다')
   }
+  if (p.bookmarkUpdatedAt !== undefined && !isDate(p.bookmarkUpdatedAt)) {
+    errors.push('bookmarkUpdatedAt은 ISO 날짜여야 합니다')
+  }
   return errors
 }
 
@@ -174,9 +192,35 @@ function validateMockExam(value: unknown): string[] {
         isId(a.questionId) &&
         typeof a.userAnswer === 'string' &&
         typeof a.isCorrect === 'boolean' &&
-        (a.selfOverridden === undefined || typeof a.selfOverridden === 'boolean'),
+        (a.selfOverridden === undefined || typeof a.selfOverridden === 'boolean') &&
+        (a.timeSpentSec === undefined || isCount(a.timeSpentSec)),
     )
   if (!answersOk) errors.push('answers 형식이 올바르지 않습니다')
+  return errors
+}
+
+function validateFlashcard(id: string, value: unknown): string[] {
+  if (!isObj(value)) return ['카드 기록이 객체가 아닙니다']
+  const errors: string[] = []
+  if (!isId(id)) errors.push('카드 id 형식이 올바르지 않습니다')
+  if (!isOneOf(value.status, CARD_STATUSES)) errors.push('status 값이 올바르지 않습니다')
+  if (!isCount(value.box) || value.box > 5) errors.push('box는 0~5여야 합니다')
+  if (!isDate(value.nextReviewAt) || !isDate(value.updatedAt)) {
+    errors.push('날짜 형식이 올바르지 않습니다')
+  }
+  return errors
+}
+
+function validateStudyPlan(value: unknown): string[] {
+  if (!isObj(value)) return ['학습 계획이 객체가 아닙니다']
+  const errors: string[] = []
+  if (!isCount(value.dailyLimit)) errors.push('dailyLimit은 0 이상의 정수여야 합니다')
+  if (
+    value.examDate !== undefined &&
+    !(typeof value.examDate === 'string' && parseLocalDate(value.examDate))
+  ) {
+    errors.push('examDate는 YYYY-MM-DD 날짜여야 합니다')
+  }
   return errors
 }
 
@@ -238,7 +282,28 @@ function inspect(data: Obj): Inspection {
   } else {
     rejectList('mockExams가 배열이 아닙니다')
   }
+
+  if (isObj(data.flashcards)) {
+    for (const [id, value] of Object.entries(data.flashcards)) {
+      if (accept(`flashcards.${id}`, validateFlashcard(id, value))) {
+        state.flashcards[id] = value as unknown as FlashcardProgress
+      }
+    }
+  } else {
+    rejectList('flashcards가 객체가 아닙니다')
+  }
+
+  if (data.studyPlan !== undefined && accept('studyPlan', validateStudyPlan(data.studyPlan))) {
+    state.studyPlan = data.studyPlan as StudyPlan
+  }
   return { state, errors, rejected }
+}
+
+/** 이전 버전의 파일을 현재 형식으로 바꾼다. 읽을 수 없는 버전이면 null. */
+function migrate(data: Obj): Obj | null {
+  if (data.version === SCHEMA_VERSION) return data
+  if (data.version === 1) return { ...data, version: SCHEMA_VERSION, flashcards: {}, studyPlan: undefined }
+  return null
 }
 
 /** 내보낸 JSON 문자열을 검증한다. 하나라도 잘못되면 아무것도 가져오지 않는다. */
@@ -252,11 +317,11 @@ export function parseExport(json: string): ParseResult {
   if (!isObj(data) || data.app !== EXPORT_APP_ID) {
     return { ok: false, errors: ['이 앱에서 내보낸 파일이 아닙니다'] }
   }
-  // 스키마가 바뀌면 여기에서 이전 버전을 현재 형식으로 변환한다.
-  if (data.version !== SCHEMA_VERSION) {
+  const current = migrate(data)
+  if (!current) {
     return { ok: false, errors: [`지원하지 않는 버전입니다: ${String(data.version)}`] }
   }
-  const { state, errors } = inspect(data)
+  const { state, errors } = inspect(current)
   return errors.length > 0 ? { ok: false, errors } : { ok: true, state }
 }
 
@@ -268,12 +333,14 @@ export function serializeState(state: AppState, now: Date = new Date()): string 
     progress: state.progress,
     customQuestions: state.customQuestions,
     mockExams: state.mockExams,
+    flashcards: state.flashcards,
+    studyPlan: state.studyPlan,
   }
   return JSON.stringify(file, null, 2)
 }
 
 export interface RecoveryReport {
-  /** 되살린 항목 수 (진도, 나만의 문제, 모의고사 기록의 합) */
+  /** 되살린 항목 수 (진도, 나만의 문제, 모의고사 기록, 암기 카드, 학습 계획의 합) */
   recovered: number
   quarantined: number
   /** 데이터 전체를 읽지 못해 빈 상태로 시작했는지 여부 */
@@ -300,18 +367,23 @@ function salvage(raw: string): { state: AppState; summary: ReportSummary | null 
     data = undefined
   }
   // 앱 표시나 버전이 다르면 항목의 뜻도 다를 수 있으므로 일부만 골라 쓰지 않는다.
-  if (!isObj(data) || data.app !== EXPORT_APP_ID || data.version !== SCHEMA_VERSION) {
+  const current = isObj(data) && data.app === EXPORT_APP_ID ? migrate(data) : null
+  if (!current) {
     return {
       state: emptyState(),
       summary: { recovered: 0, quarantined: 1, unreadable: true, errors: parsed.errors },
     }
   }
-  const { state, errors, rejected } = inspect(data)
+  const { state, errors, rejected } = inspect(current)
   return {
     state,
     summary: {
       recovered:
-        Object.keys(state.progress).length + state.customQuestions.length + state.mockExams.length,
+        Object.keys(state.progress).length +
+        state.customQuestions.length +
+        state.mockExams.length +
+        Object.keys(state.flashcards).length +
+        (state.studyPlan ? 1 : 0),
       quarantined: rejected,
       unreadable: false,
       errors: errors.slice(0, MAX_REPORT_ERRORS),
@@ -359,9 +431,19 @@ export function loadStateWithReport(storage?: StorageLike): {
     // 저장소가 차단된 브라우저에서는 localStorage에 접근하는 것만으로 예외가 난다.
     const store = storage ?? localStorage
     const raw = store.getItem(STORAGE_KEY)
-    if (raw === null) return { state: emptyState(), report: readKeptReport(store) }
-    const { state, summary } = salvage(raw)
-    if (summary === null) return { state, report: readKeptReport(store) }
+    const { state: stored, summary } =
+      raw === null ? { state: emptyState(), summary: null } : salvage(raw)
+    const legacy = store.getItem(LEGACY_FLASHCARD_KEY)
+    const state =
+      legacy === null
+        ? stored
+        : { ...stored, flashcards: { ...migrateLegacyCards(legacy), ...stored.flashcards } }
+
+    if (raw === null || summary === null) {
+      // 옮긴 상태를 저장한 뒤에만 예전 키를 지운다. 저장하지 못하면 다음 실행에서 다시 옮긴다.
+      if (legacy !== null && saveState(state, store)) store.removeItem(LEGACY_FLASHCARD_KEY)
+      return { state, report: readKeptReport(store) }
+    }
 
     let kept = false
     try {
@@ -379,6 +461,15 @@ export function loadStateWithReport(storage?: StorageLike): {
 }
 
 export const loadState = (storage?: StorageLike): AppState => loadStateWithReport(storage).state
+
+/** 학습 기록을 초기화한 뒤 예전 카드 상태가 되살아나지 않도록 함께 지운다. */
+export function clearLegacyCards(storage?: StorageLike): void {
+  try {
+    ;(storage ?? localStorage).removeItem(LEGACY_FLASHCARD_KEY)
+  } catch {
+    // 저장소가 막혀 있으면 옮겨 올 값도 없다.
+  }
+}
 
 export function clearRecovery(storage?: StorageLike): void {
   try {
@@ -429,30 +520,36 @@ function mergeNotes(a: string | undefined, b: string | undefined): string | unde
   return [...parts, ...added].join(NOTE_SEPARATOR)
 }
 
+const latest = (a: string | undefined, b: string | undefined): string | undefined =>
+  a && b ? (Date.parse(a) >= Date.parse(b) ? a : b) : (a ?? b)
+
 /** 풀이 통계는 최근에 푼 쪽을 쓰고, 북마크와 메모는 풀이 시각과 관계없이 따로 합친다. */
 function mergeProgress(existing: QuestionProgress, next: QuestionProgress): QuestionProgress {
-  const { note: _note, metaUpdatedAt: _meta, ...stats } =
+  const { note: _n, metaUpdatedAt: _m, bookmarkUpdatedAt: _b, ...stats } =
     Date.parse(next.lastAttemptAt) > Date.parse(existing.lastAttemptAt) ? next : existing
-  const a = existing.metaUpdatedAt
-  const b = next.metaUpdatedAt
+  const a = existing.bookmarkUpdatedAt
+  const b = next.bookmarkUpdatedAt
   // 한쪽이라도 변경 시각이 없으면 어느 쪽이 최신인지 알 수 없으므로 북마크를 남긴다.
   const bookmarked =
     a && b && Date.parse(a) !== Date.parse(b)
       ? (Date.parse(a) > Date.parse(b) ? existing : next).bookmarked
       : existing.bookmarked || next.bookmarked
   const note = mergeNotes(existing.note, next.note)
-  const metaUpdatedAt = a && b ? (Date.parse(a) >= Date.parse(b) ? a : b) : (a ?? b)
+  const metaUpdatedAt = latest(existing.metaUpdatedAt, next.metaUpdatedAt)
+  const bookmarkUpdatedAt = latest(a, b)
   return {
     ...stats,
     bookmarked,
     ...(note ? { note } : {}),
     ...(metaUpdatedAt ? { metaUpdatedAt } : {}),
+    ...(bookmarkUpdatedAt ? { bookmarkUpdatedAt } : {}),
   }
 }
 
 /**
  * 가져온 상태를 현재 상태에 합친다.
- * 커스텀 문제와 모의고사는 id가 같으면 가져온 쪽을 쓴다.
+ * 커스텀 문제와 모의고사는 id가 같으면 가져온 쪽을 쓰고, 암기 카드는 최근에 평가한 쪽을 쓴다.
+ * 학습 계획은 이 기기에 없을 때만 가져온다.
  */
 export function mergeStates(current: AppState, incoming: AppState): AppState {
   const progress: ProgressMap = { ...current.progress }
@@ -460,6 +557,12 @@ export function mergeStates(current: AppState, incoming: AppState): AppState {
     const existing = progress[id]
     progress[id] = existing ? mergeProgress(existing, next) : next
   }
+  const flashcards: FlashcardMap = { ...current.flashcards }
+  for (const [id, next] of Object.entries(incoming.flashcards)) {
+    const existing = flashcards[id]
+    if (!existing || Date.parse(next.updatedAt) > Date.parse(existing.updatedAt)) flashcards[id] = next
+  }
+  const studyPlan = current.studyPlan ?? incoming.studyPlan
   const mergeById = <T extends { id: string }>(a: T[], b: T[]): T[] => [
     ...new Map([...a, ...b].map((item) => [item.id, item])).values(),
   ]
@@ -469,6 +572,8 @@ export function mergeStates(current: AppState, incoming: AppState): AppState {
     mockExams: mergeById(current.mockExams, incoming.mockExams).sort(
       (a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt),
     ),
+    flashcards,
+    ...(studyPlan ? { studyPlan } : {}),
   }
 }
 
@@ -487,6 +592,10 @@ export interface MergeSummary {
   questionsUpdated: number
   examsAdded: number
   examsUpdated: number
+  cardsAdded: number
+  cardsUpdated: number
+  /** 이 기기에 학습 계획이 없어 가져온 계획을 쓰는지 여부 */
+  planImported: boolean
 }
 
 /** 병합하면 무엇이 바뀌는지 센다. 실제 병합 결과와 비교하므로 미리보기와 결과가 어긋나지 않는다. */
@@ -504,6 +613,9 @@ export function summarizeMerge(current: AppState, incoming: AppState): MergeSumm
     questionsUpdated: 0,
     examsAdded: 0,
     examsUpdated: 0,
+    cardsAdded: 0,
+    cardsUpdated: 0,
+    planImported: !current.studyPlan && merged.studyPlan !== undefined,
   }
   for (const [id, after] of Object.entries(merged.progress)) {
     const before = current.progress[id]
@@ -519,6 +631,11 @@ export function summarizeMerge(current: AppState, incoming: AppState): MergeSumm
       else if (after.note === before.note) summary.notesKept += 1
       else summary.notesCombined += 1
     }
+  }
+  for (const [id, after] of Object.entries(merged.flashcards)) {
+    const before = current.flashcards[id]
+    if (!before) summary.cardsAdded += 1
+    else if (before !== after) summary.cardsUpdated += 1
   }
   const compare = <T extends { id: string }>(before: T[], after: T[]) => {
     const known = new Map(before.map((item) => [item.id, item]))

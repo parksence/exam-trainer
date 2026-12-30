@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { QUESTIONS } from '../data/questions/index.ts'
+import { rateFlashcard } from '../lib/flashcards.ts'
 import { gradeSession, type MockSession, reviseLastAttempt, toggleSelfOverride } from '../lib/mock.ts'
-import { recordAttempt, undoAttempt, untouchedProgress } from '../lib/srs.ts'
+import { metaOf, recordAttempt, undoAttempt, untouchedProgress } from '../lib/srs.ts'
 import {
   addCustomQuestion,
   type AppState,
   BACKUP_KEY,
+  clearLegacyCards,
   clearRecovery,
   type CustomQuestionDraft,
   deleteCustomQuestion,
@@ -15,7 +17,13 @@ import {
   STORAGE_KEY,
   updateCustomQuestion,
 } from '../lib/storage.ts'
-import type { AttemptResult, Question, QuestionProgress } from '../types/exam.ts'
+import type {
+  AttemptResult,
+  CardStatus,
+  Question,
+  QuestionProgress,
+  StudyPlan,
+} from '../types/exam.ts'
 
 /** 학습 상태의 단일 출처. 모든 변경은 commit을 거쳐 즉시 저장된다. */
 export function useExamStore() {
@@ -53,17 +61,17 @@ export function useExamStore() {
       })
     }
 
+    const examDate = () => latest.current.studyPlan?.examDate
+
     return {
       record: (id: string, result: AttemptResult) =>
-        patchProgress(id, (p) => recordAttempt(p, id, result)),
+        patchProgress(id, (p) => recordAttempt(p, id, result, new Date(), examDate())),
 
       /** 방금 틀린 시도를 자가 정답으로 바꾼다. 시도 전 진도에서 다시 계산해 박스와 횟수를 보존한다. */
       acceptLastAttempt: (id: string, before: QuestionProgress | undefined) =>
         patchProgress(id, (p) => ({
-          ...recordAttempt(before, id, 'self-correct'),
-          bookmarked: p.bookmarked,
-          ...(p.note === undefined ? {} : { note: p.note }),
-          ...(p.metaUpdatedAt === undefined ? {} : { metaUpdatedAt: p.metaUpdatedAt }),
+          ...recordAttempt(before, id, 'self-correct', new Date(), examDate()),
+          ...metaOf(p),
         })),
 
       /** 방금 기록한 시도를 없던 일로 하고 시도 전 진도로 되돌린다. */
@@ -81,7 +89,7 @@ export function useExamStore() {
         patchProgress(id, (p) => ({
           ...p,
           bookmarked: !p.bookmarked,
-          metaUpdatedAt: new Date().toISOString(),
+          bookmarkUpdatedAt: new Date().toISOString(),
         })),
 
       setNote: (id: string, note: string) =>
@@ -95,8 +103,14 @@ export function useExamStore() {
         const current = latest.current
         // 다른 탭에서 이미 제출한 시험이면 다시 기록하지 않는다.
         if (current.mockExams.some((m) => m.id === session.id)) return
-        const byId = new Map(QUESTIONS.map((q) => [q.id, q]))
-        const { record, progress } = gradeSession(session, byId, current.progress)
+        const byId = new Map([...QUESTIONS, ...current.customQuestions].map((q) => [q.id, q]))
+        const { record, progress } = gradeSession(
+          session,
+          byId,
+          current.progress,
+          new Date(),
+          examDate(),
+        )
         commit({ ...current, progress, mockExams: [...current.mockExams, record] })
       },
 
@@ -117,11 +131,28 @@ export function useExamStore() {
             p && isLatestAttempt
               ? {
                   ...current.progress,
-                  [question.id]: reviseLastAttempt(p, accepted ? 'self-correct' : 'wrong'),
+                  [question.id]: reviseLastAttempt(
+                    p,
+                    accepted ? 'self-correct' : 'wrong',
+                    examDate(),
+                  ),
                 }
               : current.progress,
         })
       },
+
+      rateCard: (id: string, status: CardStatus) => {
+        const { flashcards } = latest.current
+        commit({
+          ...latest.current,
+          flashcards: {
+            ...flashcards,
+            [id]: rateFlashcard(flashcards[id], status, new Date(), examDate()),
+          },
+        })
+      },
+
+      setStudyPlan: (studyPlan: StudyPlan) => commit({ ...latest.current, studyPlan }),
 
       addQuestion: (draft: CustomQuestionDraft) =>
         commit(addCustomQuestion(latest.current, draft).state),
@@ -136,11 +167,12 @@ export function useExamStore() {
         clearRecovery()
         setRecovery(null)
       },
-      reset: (keepCustomQuestions: boolean) =>
-        commit({
-          ...emptyState(),
-          customQuestions: keepCustomQuestions ? latest.current.customQuestions : [],
-        }),
+      /** 직접 만든 문제를 남길 때는 기록이 아닌 학습 계획도 함께 남긴다. */
+      reset: (keepCustomQuestions: boolean) => {
+        const { customQuestions, studyPlan } = latest.current
+        clearLegacyCards()
+        commit({ ...emptyState(), ...(keepCustomQuestions ? { customQuestions, studyPlan } : {}) })
+      },
     }
   }, [commit])
 

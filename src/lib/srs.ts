@@ -1,4 +1,5 @@
 import { CATEGORIES, CATEGORY_BY_ID } from '../data/questions/index.ts'
+import { DEFAULT_PLAN, parseLocalDate, toLocalDate } from './studyPlan.ts'
 import type {
   AttemptResult,
   CategoryId,
@@ -7,6 +8,7 @@ import type {
   ProgressMap,
   Question,
   QuestionProgress,
+  StudyPlan,
 } from '../types/exam.ts'
 
 const MINUTE = 60_000
@@ -20,6 +22,19 @@ export const EXAM_TOTAL = CATEGORIES.reduce((sum, c) => sum + c.examCount, 0)
 export const PASS_SCORE = 60
 
 /**
+ * 박스 간격에 따른 다음 복습 시각. 시험일이 남아 있으면 시험 전날 0시를 넘기지 않는다.
+ * 시험이 코앞이어도 10분은 띄운다.
+ */
+export function nextReviewTime(box: number, from: Date, examDate?: string): string {
+  const start = from.getTime()
+  const planned = start + BOX_INTERVALS_MS[box]!
+  const exam = examDate === undefined ? null : parseLocalDate(examDate)
+  if (!exam || exam.getTime() <= start) return new Date(planned).toISOString()
+  const dayBefore = new Date(exam.getFullYear(), exam.getMonth(), exam.getDate() - 1).getTime()
+  return new Date(Math.max(start + BOX_INTERVALS_MS[0], Math.min(planned, dayBefore))).toISOString()
+}
+
+/**
  * 풀이 결과를 반영한 새 진도를 반환한다.
  * 정답은 한 박스 위로, 오답은 0번 박스로 보낸다.
  * 자가 정답 처리는 정답으로 세지만 박스는 올리지 않는다 (최소 1번 박스).
@@ -29,6 +44,7 @@ export function recordAttempt(
   questionId: string,
   result: AttemptResult,
   now: Date = new Date(),
+  examDate?: string,
 ): QuestionProgress {
   const oldBox = previous?.box ?? 0
   const box =
@@ -46,7 +62,7 @@ export function recordAttempt(
     correctCount: (previous?.correctCount ?? 0) + (passed ? 1 : 0),
     streak: passed ? (previous?.streak ?? 0) + 1 : 0,
     box,
-    nextReviewAt: new Date(now.getTime() + BOX_INTERVALS_MS[box]!).toISOString(),
+    nextReviewAt: nextReviewTime(box, now, examDate),
     lastAttemptAt: now.toISOString(),
     lastResult: result,
   }
@@ -65,6 +81,14 @@ export const untouchedProgress = (questionId: string): QuestionProgress => ({
   bookmarked: false,
 })
 
+/** 풀이 결과와 관계없는 항목(북마크, 메모, 각각의 변경 시각)만 뽑는다. */
+export const metaOf = (p: QuestionProgress) => ({
+  bookmarked: p.bookmarked,
+  ...(p.bookmarkUpdatedAt === undefined ? {} : { bookmarkUpdatedAt: p.bookmarkUpdatedAt }),
+  ...(p.note === undefined ? {} : { note: p.note }),
+  ...(p.metaUpdatedAt === undefined ? {} : { metaUpdatedAt: p.metaUpdatedAt }),
+})
+
 /**
  * 방금 기록한 시도를 취소하고 시도 전 진도를 돌려준다. 기록이 없던 문제면 undefined.
  * 시도 뒤에 바꾼 북마크와 메모는 남긴다. 그사이 다른 시도가 더 기록되었으면 아무것도 되돌리지 않는다.
@@ -74,18 +98,25 @@ export function undoAttempt(
   before: QuestionProgress | undefined,
 ): QuestionProgress | undefined {
   if (current.attempts !== (before?.attempts ?? 0) + 1) return current
-  if (current.metaUpdatedAt === before?.metaUpdatedAt) return before
-  const { note: _old, ...base } = before ?? untouchedProgress(current.questionId)
-  return {
-    ...base,
-    bookmarked: current.bookmarked,
-    metaUpdatedAt: current.metaUpdatedAt,
-    ...(current.note === undefined ? {} : { note: current.note }),
+  if (
+    current.metaUpdatedAt === before?.metaUpdatedAt &&
+    current.bookmarkUpdatedAt === before?.bookmarkUpdatedAt
+  ) {
+    return before
   }
+  const { note: _old, ...base } = before ?? untouchedProgress(current.questionId)
+  return { ...base, ...metaOf(current) }
 }
 
 export function isDue(progress: QuestionProgress, now: Date = new Date()): boolean {
   return Date.parse(progress.nextReviewAt) <= now.getTime()
+}
+
+/** 영역마다 하나씩 돌아가며 놓는다. 영역 안의 순서는 그대로 둔다. */
+function interleaveCategories(questions: Question[]): Question[] {
+  const groups = CATEGORIES.map((c) => questions.filter((q) => q.category === c.id))
+  const longest = Math.max(...groups.map((g) => g.length))
+  return Array.from({ length: longest }, (_, i) => groups.flatMap((g) => g[i] ?? [])).flat()
 }
 
 export interface QueueOptions {
@@ -99,6 +130,7 @@ export interface QueueOptions {
 /**
  * 복습 큐: 마지막에 틀린 문제 → 복습 시점이 지난 문제 → 새 문제 순서.
  * 틀린 문제는 복습 시점과 관계없이 넣고, 맞힌 문제는 시점이 지나야 넣는다.
+ * 새 문제는 한 영역이 이어지지 않도록 네 영역을 번갈아 놓는다.
  */
 export function buildReviewQueue(
   questions: Question[],
@@ -122,9 +154,46 @@ export function buildReviewQueue(
   const queue = [
     ...wrong.sort(byReviewTime).map(([q]) => q),
     ...due.sort(byReviewTime).map(([q]) => q),
-    ...(includeNew ? fresh : []),
+    ...(includeNew ? interleaveCategories(fresh) : []),
   ]
   return limit === undefined ? queue : queue.slice(0, Math.max(0, limit))
+}
+
+export interface DailySession {
+  /** 오늘 한 번이라도 푼 문제 수 */
+  done: number
+  /** 하루 목표. 0이면 제한 없음 */
+  goal: number
+  completed: boolean
+  /** 목표를 채우기 위해 지금 풀 문제. 목표를 채웠으면 빈 배열 */
+  today: Question[]
+  /** 목표와 관계없이 풀 수 있는 전체 복습 목록 */
+  queue: Question[]
+}
+
+/**
+ * 오늘 풀 분량을 정한다. 오늘 이미 푼 문제는 다시 풀어도 목표에 세지 않으므로,
+ * 복습 시점이 된 것만 앞에 덧붙이고 목표만큼은 오늘 풀지 않은 문제로 채운다.
+ */
+export function buildDailySession(
+  questions: Question[],
+  progress: ProgressMap,
+  plan: StudyPlan = DEFAULT_PLAN,
+  now: Date = new Date(),
+): DailySession {
+  const todayKey = toLocalDate(now)
+  const solvedToday = (q: Question): boolean => {
+    const p = progress[q.id]
+    return p !== undefined && p.attempts > 0 && toLocalDate(new Date(p.lastAttemptAt)) === todayKey
+  }
+  const queue = buildReviewQueue(questions, progress, { now })
+  const done = questions.filter(solvedToday).length
+  const goal = plan.dailyLimit
+  if (goal === 0) return { done, goal, completed: false, today: queue, queue }
+  if (done >= goal) return { done, goal, completed: true, today: [], queue }
+  const retry = queue.filter((q) => solvedToday(q) && isDue(progress[q.id]!, now))
+  const rest = queue.filter((q) => !solvedToday(q)).slice(0, goal - done)
+  return { done, goal, completed: false, today: [...retry, ...rest], queue }
 }
 
 export interface CategoryEstimate {
@@ -236,14 +305,41 @@ function pickBalanced(pool: Question[], count: number, rng: Rng): Question[] {
   return picked
 }
 
+export interface MockExamOptions {
+  rng?: Rng
+  /** 최근 시험에 나온 문제 id. 최근 것부터 나열한다. 다른 문제가 모자랄 때만 오래된 것부터 다시 쓴다 */
+  recentQuestionIds?: Iterable<string>
+}
+
+/** 직전 시험들에 나온 문제 id를 최근 시험부터 모은다. */
+export function recentExamQuestionIds(exams: MockExamRecord[], count = 2): string[] {
+  return [...exams]
+    .sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt))
+    .slice(0, count)
+    .flatMap((exam) => exam.answers.map((a) => a.questionId))
+}
+
 /** 실제 출제 비율(코드 8, SQL/DB 3, 네트워크/보안 4, SW공학 5)로 20문항을 뽑는다. */
-export function generateMockExam(questions: Question[], rng: Rng = Math.random): Question[] {
+export function generateMockExam(
+  questions: Question[],
+  options: Rng | MockExamOptions = {},
+): Question[] {
+  const { rng = Math.random, recentQuestionIds = [] } =
+    typeof options === 'function' ? { rng: options } : options
+  // 같은 문제가 여러 번 나왔으면 가장 최근 순번을 남긴다.
+  const recency = new Map<string, number>()
+  for (const id of recentQuestionIds) if (!recency.has(id)) recency.set(id, recency.size)
   const picked = CATEGORIES.flatMap(({ id, label, examCount }) => {
     const pool = questions.filter((q) => q.category === id)
     if (pool.length < examCount) {
       throw new RangeError(`${label} 문제가 부족합니다. 필요 ${examCount}개, 현재 ${pool.length}개`)
     }
-    return pickBalanced(pool, examCount, rng)
+    const unused = pool.filter((q) => !recency.has(q.id))
+    const picked = pickBalanced(unused, Math.min(examCount, unused.length), rng)
+    const reused = pool
+      .filter((q) => recency.has(q.id))
+      .sort((a, b) => recency.get(b.id)! - recency.get(a.id)!)
+    return [...picked, ...reused.slice(0, examCount - picked.length)]
   })
   return shuffle(picked, rng)
 }

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, type Ref, useState } from 'react'
+import { type KeyboardEvent, lazy, type ReactNode, type Ref, Suspense, useState } from 'react'
 import { CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
 import { TYPE_LABELS } from '../lib/format.ts'
 import type { Question } from '../types/exam.ts'
@@ -6,6 +6,9 @@ import { CodeBlock } from './CodeBlock.tsx'
 import { InlineText, PromptRenderer } from './PromptRenderer.tsx'
 import { TraceStepper } from './TraceStepper.tsx'
 import { Badge, CONTROL_SIZE, cx, FIELD_CLASS } from './ui.tsx'
+
+// 카드 본문이 첫 화면 번들에 들어가지 않도록 해설을 볼 때 불러온다.
+const RelatedCards = lazy(() => import('./RelatedCards.tsx'))
 
 export function QuestionBadges({ question }: { question: Question }) {
   return (
@@ -138,9 +141,12 @@ export function AnswerCompare({
 
 export function Explanation({
   question,
+  wrong,
   onActiveLineChange,
 }: {
   question: Question
+  /** 틀린 문제면 관련 암기 카드를 펼쳐 둔다. */
+  wrong: boolean
   onActiveLineChange: (line: number | undefined) => void
 }) {
   return (
@@ -158,16 +164,19 @@ export function Explanation({
           onActiveLineChange={onActiveLineChange}
         />
       )}
+      <Suspense fallback={null}>
+        <RelatedCards question={question} wrong={wrong} />
+      </Suspense>
     </>
   )
 }
 
 /** 모의고사 결과에서 펼쳐 보는 문항 해설. */
-export function QuestionReview({ question }: { question: Question }) {
+export function QuestionReview({ question, wrong }: { question: Question; wrong: boolean }) {
   const [activeLine, setActiveLine] = useState<number>()
   return (
     <QuestionSplit question={question} activeLine={activeLine}>
-      <Explanation question={question} onActiveLineChange={setActiveLine} />
+      <Explanation question={question} wrong={wrong} onActiveLineChange={setActiveLine} />
     </QuestionSplit>
   )
 }

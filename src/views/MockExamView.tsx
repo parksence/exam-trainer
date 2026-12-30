@@ -13,8 +13,8 @@ import { CATEGORIES } from '../data/questions/index.ts'
 import type { ExamStore } from '../hooks/useExamStore.ts'
 import type { MockSessionStore } from '../hooks/useMockSession.ts'
 import { formatClock, formatDateTime, formatDuration } from '../lib/format.ts'
-import { deadlineOf, isAnswered, type MockSession } from '../lib/mock.ts'
-import { EXAM_TOTAL, PASS_SCORE } from '../lib/srs.ts'
+import { deadlineOf, elapsedTick, isAnswered, type MockSession } from '../lib/mock.ts'
+import { EXAM_TOTAL, PASS_SCORE, recentExamQuestionIds } from '../lib/srs.ts'
 import type { MockExamRecord } from '../types/exam.ts'
 import { MockHistory } from './DashboardView.tsx'
 
@@ -61,10 +61,12 @@ function ExamStart({
   onSelectRecord,
 }: {
   store: ExamStore
-  onStart: (limitSec: number | null) => void
+  onStart: MockSessionStore['start']
   onSelectRecord: (id: string) => void
 }) {
   const [limit, setLimit] = useState<(typeof LIMITS)[number]['value']>('150')
+  const [includeCustom, setIncludeCustom] = useState(false)
+  const customCount = store.state.customQuestions.length
   const records = [...store.state.mockExams].reverse()
   return (
     <div className="space-y-4">
@@ -90,13 +92,31 @@ function ExamStart({
           <Button
             variant="primary"
             className="sm:px-6"
-            onClick={() => onStart(limit === 'none' ? null : Number(limit) * 60)}
+            onClick={() =>
+              onStart(
+                limit === 'none' ? null : Number(limit) * 60,
+                includeCustom ? store.questions : store.questions.filter((q) => q.source === 'builtin'),
+                recentExamQuestionIds(store.state.mockExams),
+              )
+            }
           >
             시험 시작
           </Button>
         </div>
+        {customCount > 0 && (
+          <label className="mt-1 flex min-h-11 items-center gap-2 text-sm md:min-h-9">
+            <input
+              type="checkbox"
+              className="size-4 accent-accent-solid"
+              checked={includeCustom}
+              onChange={(e) => setIncludeCustom(e.target.checked)}
+            />
+            내 문제 포함하기
+            <span className="text-xs text-muted">{customCount}개를 출제 후보에 넣습니다</span>
+          </label>
+        )}
         <p className="mt-2 text-xs text-muted">
-          답안은 자동으로 저장됩니다. 다른 화면으로 가거나 창을 닫아도 시간은 계속 흐릅니다.
+          최근 두 번의 시험에 나온 문제는 되도록 빼고 뽑습니다. 답안은 자동으로 저장됩니다. 다른 화면으로 가거나 창을 닫아도 시간은 계속 흐릅니다.
         </p>
       </Panel>
       <section>
@@ -155,6 +175,27 @@ function ExamRunner({
   const question = store.byId.get(id)!
   const flagged = session.flags.includes(id)
   const answered = questionIds.filter((q) => isAnswered(session, q)).length
+
+  const { addTime } = mock
+  useEffect(() => {
+    let last = performance.now()
+    const tick = () => {
+      const now = performance.now()
+      addTime(id, elapsedTick(last, now, document.visibilityState === 'visible'))
+      last = now
+    }
+    const timer = setInterval(tick, 1000)
+    // 화면이 다시 보일 때 가려져 있던 시간이 더해지지 않도록 기준 시각만 옮긴다.
+    const onVisibility = () => {
+      last = performance.now()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      tick()
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [id, addTime])
 
   const move = (next: number) => {
     if (next < 0 || next >= total) return
@@ -242,7 +283,7 @@ function ExamRunner({
             <h2 className="text-lg leading-snug font-bold tabular-nums">
               문제 {current + 1} / {total}
             </h2>
-            <Badge>{100 / total}점</Badge>
+            <Badge>{Math.round(1000 / total) / 10}점</Badge>
           </div>
           <Button
             aria-pressed={flagged}
@@ -330,6 +371,11 @@ function ExamResult({
 }) {
   const [openId, setOpenId] = useState<string>()
   const wrongCount = record.answers.filter((a) => !a.isCorrect).length
+  const slowest = record.answers
+    .map((a, i) => ({ id: a.questionId, number: i + 1, seconds: a.timeSpentSec ?? 0 }))
+    .filter((a) => a.seconds > 0)
+    .sort((a, b) => b.seconds - a.seconds)
+    .slice(0, 3)
 
   return (
     <div className="space-y-3">
@@ -366,6 +412,24 @@ function ExamResult({
             )
           })}
         </ul>
+        {slowest.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <h2 className="text-xs font-semibold text-muted">오래 걸린 문항</h2>
+            {slowest.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                aria-label={`${s.number}번 문항으로 이동, ${formatDuration(s.seconds)}`}
+                onClick={() =>
+                  document.getElementById(`result-${s.number}`)?.scrollIntoView({ block: 'start' })
+                }
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-warn-soft px-3 text-sm font-semibold text-warn tabular-nums md:min-h-8"
+              >
+                {s.number}번 <span className="font-medium">{formatDuration(s.seconds)}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </Panel>
 
       <ol className="space-y-2">
@@ -373,7 +437,11 @@ function ExamResult({
           const question = store.byId.get(a.questionId)
           const open = openId === a.questionId
           return (
-            <li key={a.questionId} className="rounded-2xl border bg-surface p-3.5 shadow-card">
+            <li
+              key={a.questionId}
+              id={`result-${i + 1}`}
+              className="scroll-mt-18 rounded-2xl border bg-surface p-3.5 shadow-card"
+            >
               <div className="mb-2 flex items-center gap-2">
                 {a.isCorrect ? (
                   <Check size={18} role="img" aria-label="정답" className="shrink-0 text-ok" />
@@ -383,6 +451,12 @@ function ExamResult({
                 <h2 className="min-w-0 flex-1 text-[15px] font-bold">
                   {i + 1}. {question?.title ?? '삭제된 문제'}
                 </h2>
+                {a.timeSpentSec !== undefined && (
+                  <span className="shrink-0 text-xs text-muted tabular-nums">
+                    <span className="sr-only">소요 시간 </span>
+                    {formatDuration(a.timeSpentSec)}
+                  </span>
+                )}
                 {a.selfOverridden && <Badge tone="warn">자가 정답</Badge>}
               </div>
               {question && (
@@ -409,7 +483,7 @@ function ExamResult({
                   </div>
                   {open && (
                     <div className="mt-3 border-t pt-3">
-                      <QuestionReview question={question} />
+                      <QuestionReview question={question} wrong={!a.isCorrect} />
                     </div>
                   )}
                 </>

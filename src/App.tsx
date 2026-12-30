@@ -1,6 +1,7 @@
 import {
   BookOpen,
   ClipboardCheck,
+  Download,
   FolderPen,
   LayoutDashboard,
   Moon,
@@ -10,12 +11,14 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { ExamTimeAlert } from './components/ExamTimeAlert.tsx'
 import { Button, cx } from './components/ui.tsx'
 import { useExamStore } from './hooks/useExamStore.ts'
 import { useFlashcards } from './hooks/useFlashcards.ts'
 import { useHashView, type ViewId } from './hooks/useHashView.ts'
 import { useMockSession } from './hooks/useMockSession.ts'
+import { usePwaUpdate } from './hooks/usePwaUpdate.ts'
 import { useTheme } from './hooks/useTheme.ts'
 import { recoveryMessage } from './lib/format.ts'
 import { DEFAULT_FILTERS, type PracticeFilters } from './lib/practice.ts'
@@ -39,6 +42,8 @@ const TABS: ReadonlyArray<{ id: ViewId; label: string; icon: typeof Timer }> = [
   { id: 'manage', label: '내 문제', icon: FolderPen },
 ]
 
+const APP_TITLE = '정보처리기사 실기 합격 트레이너'
+
 interface PracticeRequest {
   key: number
   filters: PracticeFilters
@@ -47,7 +52,8 @@ interface PracticeRequest {
 
 export default function App() {
   const store = useExamStore()
-  const cards = useFlashcards()
+  const cards = useFlashcards(store)
+  const pwa = usePwaUpdate()
   const theme = useTheme()
   const { view, go } = useHashView()
   const [recordId, setRecordId] = useState<string>()
@@ -72,7 +78,14 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [])
 
-  const mock = useMockSession((session, expired) => {
+  const mainRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const tab = TABS.find((t) => t.id === view)
+    // 첫 화면은 검색 결과에 나오는 이름 그대로 둔다.
+    document.title = tab && view !== 'dashboard' ? `${tab.label} · ${APP_TITLE}` : APP_TITLE
+  }, [view])
+
+  const mock = useMockSession(store.byId, (session, expired) => {
     store.submitExam(session)
     setRecordId(session.id)
     setExpiredNotice(expired)
@@ -98,10 +111,22 @@ export default function App() {
     go(id)
   }
 
-  const saveFailed = store.saveFailed || cards.saveFailed || mock.saveFailed
+  const saveFailed = store.saveFailed || mock.saveFailed
 
   return (
     <div className="min-h-dvh pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-6">
+      <a
+        href="#main-content"
+        onClick={(e) => {
+          // 주소의 해시는 화면 전환에 쓰므로 바꾸지 않고 초점만 옮긴다.
+          e.preventDefault()
+          mainRef.current?.focus()
+          mainRef.current?.scrollIntoView({ block: 'start' })
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-40 focus:rounded-xl focus:bg-accent-solid focus:px-4 focus:py-3 focus:text-sm focus:font-bold focus:text-white"
+      >
+        본문 바로가기
+      </a>
       <header className="sticky top-0 z-20 h-14 border-b border-line/70 bg-surface/82 backdrop-blur-xl">
         <div className="mx-auto flex h-full max-w-6xl items-center gap-2 px-3 whitespace-nowrap md:px-4">
           <div className="flex items-center gap-2 text-[17px] font-bold tracking-tight">
@@ -181,6 +206,17 @@ export default function App() {
           </div>
         </div>
       )}
+      {pwa.ready && mock.session === null && (
+        <div role="status" className="border-b bg-accent-soft">
+          <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-1.5 text-sm md:px-4">
+            <Download size={18} aria-hidden className="shrink-0 text-accent" />
+            <p className="flex-1">새 버전이 준비되었습니다</p>
+            <Button className="shrink-0" onClick={pwa.update}>
+              지금 업데이트
+            </Button>
+          </div>
+        </div>
+      )}
       {expiredNotice && (
         <div role="status" className="border-b bg-warn-soft">
           <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-1.5 text-sm md:px-4">
@@ -194,7 +230,15 @@ export default function App() {
         </div>
       )}
 
-      <main className="mx-auto max-w-6xl px-3 py-3 md:px-4 md:py-4">
+      {/* key가 바뀌면 이전 시험에서 보이던 알림이 남지 않는다. */}
+      {mock.session && <ExamTimeAlert key={mock.session.id} session={mock.session} />}
+
+      <main
+        ref={mainRef}
+        id="main-content"
+        tabIndex={-1}
+        className="scroll-mt-14 outline-none mx-auto max-w-6xl px-3 py-3 md:px-4 md:py-4"
+      >
         {view === 'dashboard' && (
           <DashboardView
             store={store}
@@ -240,7 +284,6 @@ export default function App() {
                 onSolve={(id) => startPractice({ ...DEFAULT_FILTERS, mode: 'custom' }, id)}
                 onReset={(keepCustomQuestions) => {
                   store.reset(keepCustomQuestions)
-                  cards.reset()
                   mock.discard()
                   setRecordId(undefined)
                   clearPracticeSession()

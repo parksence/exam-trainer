@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { isShortcut } from '../lib/gestures.ts'
 import type { Question, TraceStep } from '../types/exam.ts'
 import { CodeBlock } from './CodeBlock.tsx'
 import { Button, cx } from './ui.tsx'
@@ -33,10 +34,24 @@ export function TraceStepper({
     return () => onActiveLineChange(undefined)
   }, [activeLine, onActiveLineChange])
 
+  const sectionRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (showAll) return
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || !isShortcut(e)) return
+      // 숨은 화면에서는 동작하지 않고, 코드 영역에서는 좌우 스크롤을 그대로 둔다.
+      if (!sectionRef.current?.offsetParent || (e.target as Element).closest('pre')) return
+      e.preventDefault()
+      setIndex((i) => Math.min(steps.length - 1, Math.max(0, i + (e.key === 'ArrowRight' ? 1 : -1))))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [showAll, steps.length])
+
   if (!step) return null
 
   return (
-    <section aria-label="단계별 풀이" className="min-w-0">
+    <section ref={sectionRef} aria-label="단계별 풀이" className="min-w-0">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 className="text-[15px] font-bold">단계별 풀이</h3>
         <Button variant="ghost" onClick={() => setShowAll(!showAll)}>
