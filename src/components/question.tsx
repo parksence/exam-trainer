@@ -1,6 +1,6 @@
 import { Check, X } from 'lucide-react'
 import { type KeyboardEvent, lazy, type ReactNode, type Ref, Suspense, useState } from 'react'
-import { CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
+import { CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
 import { blankLabels, joinBlanks, splitBlanks } from '../lib/blanks.ts'
 import { TYPE_LABELS } from '../lib/format.ts'
 import { evaluateRubric } from '../lib/grading.ts'

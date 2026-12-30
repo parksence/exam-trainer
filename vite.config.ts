@@ -8,7 +8,13 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         // 문제를 고쳐 배포해도 바뀌지 않는 React는 따로 나눠 브라우저 캐시를 그대로 쓰게 한다.
-        codeSplitting: { groups: [{ name: 'react', test: /node_modules[\\/].*(react|react-dom|scheduler)[\\/]/ }] },
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/].*(react|react-dom|scheduler)[\\/]/ },
+            // 전체 문제는 loader.ts가 필요할 때 받는다. 목록 정보(meta, indexData)는 첫 화면에 남긴다.
+            { name: 'questions', test: /src[\\/]data[\\/]questions[\\/](index|programming|sqlDb|networkSecurity|swEngineering)\.ts/ },
+          ],
+        },
       },
     },
   },

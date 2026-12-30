@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { QUESTIONS } from '../data/questions/index.ts'
+import { loadedQuestions, loadQuestions } from '../data/questions/loader.ts'
+import { QUESTION_META } from '../data/questions/meta.ts'
+import { addActivity } from '../lib/analytics.ts'
 import { rateFlashcard } from '../lib/flashcards.ts'
-import { gradeSession, type MockSession, reviseLastAttempt, toggleSelfOverride } from '../lib/mock.ts'
+import { gradeSession, isAnswered, type MockSession, reviseLastAttempt, toggleSelfOverride } from '../lib/mock.ts'
 import { metaOf, recordAttempt, undoAttempt, untouchedProgress } from '../lib/srs.ts'
 import {
   addCustomQuestion,
@@ -21,6 +23,7 @@ import type {
   AttemptResult,
   CardStatus,
   Question,
+  QuestionMeta,
   QuestionProgress,
   StudyPlan,
 } from '../types/exam.ts'
@@ -64,8 +67,18 @@ export function useExamStore() {
     const examDate = () => latest.current.studyPlan?.examDate
 
     return {
-      record: (id: string, result: AttemptResult) =>
-        patchProgress(id, (p) => recordAttempt(p, id, result, new Date(), examDate())),
+      record: (id: string, result: AttemptResult) => {
+        const now = new Date()
+        const current = latest.current
+        commit({
+          ...current,
+          progress: {
+            ...current.progress,
+            [id]: recordAttempt(current.progress[id], id, result, now, examDate()),
+          },
+          activityLog: addActivity(current, now, 1),
+        })
+      },
 
       /** 방금 틀린 시도를 자가 정답으로 바꾼다. 시도 전 진도에서 다시 계산해 박스와 횟수를 보존한다. */
       acceptLastAttempt: (id: string, before: QuestionProgress | undefined) =>
@@ -82,6 +95,7 @@ export function useExamStore() {
         commit({
           ...latest.current,
           progress: restored ? { ...latest.current.progress, [id]: restored } : others,
+          ...(restored === p ? {} : { activityLog: addActivity(latest.current, new Date(p.lastAttemptAt), -1) }),
         })
       },
 
@@ -103,7 +117,9 @@ export function useExamStore() {
         const current = latest.current
         // 다른 탭에서 이미 제출한 시험이면 다시 기록하지 않는다.
         if (current.mockExams.some((m) => m.id === session.id)) return
-        const byId = new Map([...QUESTIONS, ...current.customQuestions].map((q) => [q.id, q]))
+        const builtin = loadedQuestions()
+        if (!builtin) return
+        const byId = new Map([...builtin, ...current.customQuestions].map((q) => [q.id, q]))
         const { record, progress } = gradeSession(
           session,
           byId,
@@ -111,7 +127,13 @@ export function useExamStore() {
           new Date(),
           examDate(),
         )
-        commit({ ...current, progress, mockExams: [...current.mockExams, record] })
+        const answered = session.questionIds.filter((id) => isAnswered(session, id)).length
+        commit({
+          ...current,
+          progress,
+          mockExams: [...current.mockExams, record],
+          activityLog: addActivity(current, new Date(record.completedAt), answered),
+        })
       },
 
       toggleExamOverride: (recordId: string, question: Question) => {
@@ -189,10 +211,34 @@ export function useExamStore() {
     }
   }, [commit])
 
-  const questions = useMemo(() => [...QUESTIONS, ...state.customQuestions], [state.customQuestions])
+  // 목록 정보만으로 첫 화면을 그리고, 지문과 해설은 문제를 풀 때 받아 온다.
+  const questions = useMemo(
+    (): QuestionMeta[] => [...QUESTION_META, ...state.customQuestions],
+    [state.customQuestions],
+  )
   const byId = useMemo(() => new Map(questions.map((q) => [q.id, q])), [questions])
 
-  return { state, questions, byId, saveFailed, recovery, ...actions }
+  const [builtin, setBuiltin] = useState(loadedQuestions)
+  const [bankFailed, setBankFailed] = useState(false)
+  const loadBank = useCallback(() => {
+    setBankFailed(false)
+    loadQuestions().then(setBuiltin, () => setBankFailed(true))
+  }, [])
+  /** 전체 문제. 아직 받지 못했으면 null */
+  const bank = useMemo((): QuestionBank | null => {
+    if (!builtin) return null
+    const all = [...builtin, ...state.customQuestions]
+    return { questions: all, byId: new Map(all.map((q) => [q.id, q])) }
+  }, [builtin, state.customQuestions])
+
+  return { state, questions, byId, bank, bankFailed, loadBank, saveFailed, recovery, ...actions }
+}
+
+export interface QuestionBank {
+  questions: Question[]
+  byId: ReadonlyMap<string, Question>
 }
 
 export type ExamStore = ReturnType<typeof useExamStore>
+/** 전체 문제를 받은 뒤의 학습 상태. 문제를 풀거나 채점하는 화면이 쓴다. */
+export type LoadedStore = Omit<ExamStore, 'questions' | 'byId'> & QuestionBank

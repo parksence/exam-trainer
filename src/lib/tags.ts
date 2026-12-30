@@ -1,4 +1,4 @@
-import type { Flashcard, ProgressMap, Question } from '../types/exam.ts'
+import type { Flashcard, ProgressMap, Question, QuestionMeta } from '../types/exam.ts'
 import { mastery } from './srs.ts'
 
 /** 최신 출제 경향 문제에 붙이는 분류용 태그. 개념이 아니므로 약점 분석에서는 뺀다. */
@@ -105,12 +105,12 @@ export interface WeakTag {
 
 /** 한 번이라도 푼 문제가 있는 개념을 숙련도가 낮은 순서로 고른다. 숙련도가 같으면 많이 풀어 본 개념이 앞선다. */
 export function analyzeWeakTags(
-  questions: readonly Question[],
+  questions: readonly QuestionMeta[],
   progress: ProgressMap,
   limit = 6,
   now: Date = new Date(),
 ): WeakTag[] {
-  const groups = new Map<string, { label: string; questions: Set<Question> }>()
+  const groups = new Map<string, { label: string; questions: Set<QuestionMeta> }>()
   for (const question of questions) {
     for (const raw of question.tags) {
       if (raw === TREND_TAG) continue

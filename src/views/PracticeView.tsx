@@ -1,4 +1,4 @@
-import { Bookmark, Check, ChevronLeft, ChevronRight, Footprints, Lightbulb, RefreshCw, TrendingUp, Undo2, X } from 'lucide-react'
+import { Bookmark, Check, ChevronLeft, ChevronRight, Footprints, Lightbulb, Printer, RefreshCw, TrendingUp, Undo2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AnswerCompare, AnswerInput, Explanation, QuestionBadges, QuestionSplit } from '../components/question.tsx'
 import type { LineMark } from '../components/CodeBlock.tsx'
@@ -19,8 +19,10 @@ import {
   Select,
 } from '../components/ui.tsx'
 import { NCS_BY_ID } from '../data/ncsDomains.ts'
-import { CATEGORIES, CATEGORY_BY_ID, QUESTIONS, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
-import type { ExamStore } from '../hooks/useExamStore.ts'
+import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
+import { QUESTION_META } from '../data/questions/meta.ts'
+import type { LoadedStore } from '../hooks/useExamStore.ts'
+import { MAX_PRINT_QUESTIONS, practicePrintTitle, type PrintExam, toPrintExam } from '../lib/examPrint.ts'
 import { isShortcut } from '../lib/gestures.ts'
 import { gradeAnswer, type GradeResult } from '../lib/grading.ts'
 import { buildPracticeList, type PracticeFilters, type PracticeMode } from '../lib/practice.ts'
@@ -55,7 +57,7 @@ const isDaily = (f: PracticeFilters) =>
   f.tag === undefined &&
   f.ncsDomain === undefined
 
-const TREND_COUNT = QUESTIONS.filter((q) => hasTag(q, TREND_TAG)).length
+const TREND_COUNT = QUESTION_META.filter((q) => hasTag(q, TREND_TAG)).length
 
 type Outcome = 'correct' | 'wrong' | 'self-correct'
 
@@ -64,12 +66,14 @@ export function PracticeView({
   active,
   initialFilters,
   focusId,
+  onPrint,
 }: {
-  store: ExamStore
+  store: LoadedStore
   /** 다른 화면에 있을 때도 입력 중인 답을 유지하려고 숨긴 채로 둔다. */
   active: boolean
   initialFilters: PracticeFilters
   focusId?: string
+  onPrint: (exam: PrintExam | null) => void
 }) {
   const daily = buildDailySession(store.questions, store.state.progress, store.state.studyPlan)
   const makeIds = (filters: PracticeFilters, beyondGoal: boolean) =>
@@ -219,7 +223,6 @@ export function PracticeView({
         <Button
           variant={trendOnly ? 'primary' : 'secondary'}
           aria-pressed={trendOnly}
-          className="col-span-2"
           onClick={() =>
             rebuild(
               trendOnly
@@ -231,6 +234,18 @@ export function PracticeView({
           <TrendingUp size={16} aria-hidden />
           최신 경향만 ({TREND_COUNT})
         </Button>
+        <Button
+          disabled={list.length === 0}
+          onClick={() => onPrint(toPrintExam(practicePrintTitle(filters), list))}
+        >
+          <Printer size={16} aria-hidden />
+          시험지 인쇄
+        </Button>
+        {list.length > MAX_PRINT_QUESTIONS && (
+          <p className="col-span-2 text-xs text-muted">
+            시험지에는 이 목록의 앞 {MAX_PRINT_QUESTIONS}문항만 들어갑니다.
+          </p>
+        )}
         {filters.tag !== undefined && !trendOnly && (
           <button
             type="button"
@@ -357,7 +372,7 @@ function PracticeCard({
   onNext,
 }: {
   question: Question
-  store: ExamStore
+  store: LoadedStore
   active: boolean
   focusInput: boolean
   /** null이면 기록을 취소한 것이다. */

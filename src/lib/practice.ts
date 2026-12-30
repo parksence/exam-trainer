@@ -1,5 +1,5 @@
 import { ncsDomainOf } from '../data/ncsDomains.ts'
-import type { CategoryId, ProgressMap, Question, Subcategory } from '../types/exam.ts'
+import type { CategoryId, ProgressMap, QuestionMeta, Subcategory } from '../types/exam.ts'
 import { buildReviewQueue } from './srs.ts'
 import { hasTag } from './tags.ts'
 
@@ -24,12 +24,12 @@ export const DEFAULT_FILTERS: PracticeFilters = {
   difficulty: 0,
 }
 
-export function buildPracticeList(
-  questions: Question[],
+export function buildPracticeList<T extends QuestionMeta>(
+  questions: readonly T[],
   progress: ProgressMap,
   filters: PracticeFilters,
   now: Date = new Date(),
-): Question[] {
+): T[] {
   const pool = questions.filter(
     (q) =>
       (filters.category === 'all' || q.category === filters.category) &&

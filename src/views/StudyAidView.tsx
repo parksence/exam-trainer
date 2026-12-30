@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Pin, Printer, Search, Shuffle, TriangleAlert } from 'lucide-react'
+import { Eye, EyeOff, Headphones, Pin, Printer, Search, Shuffle, Square, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { CalcDrill } from '../components/CalcDrill.tsx'
 import { PrintSheets } from '../components/PrintSheets.tsx'
@@ -17,14 +17,16 @@ import {
 } from '../components/ui.tsx'
 import { CHEATSHEETS } from '../data/cheatsheets.ts'
 import { FLASHCARDS } from '../data/flashcards.ts'
-import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
+import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
 import type { ExamStore } from '../hooks/useExamStore.ts'
 import type { FlashcardStore } from '../hooks/useFlashcards.ts'
+import { useTtsCards } from '../hooks/useTtsCards.ts'
 import { notesToPrint, sheetsToPrint } from '../lib/cheatprint.ts'
 import { searchCheatsheets } from '../lib/cheatsearch.ts'
 import { CARD_STATUSES, isCardDue } from '../lib/flashcards.ts'
 import { isShortcut, swipeDirection } from '../lib/gestures.ts'
 import { shuffle } from '../lib/srs.ts'
+import { TTS_RATES, type TtsPhase } from '../lib/tts.ts'
 import type { CardStatus, CategoryId, Cheatsheet, CheatsheetSection, Flashcard } from '../types/exam.ts'
 
 type CategoryFilter = CategoryId | 'all'
@@ -105,6 +107,7 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
   const cardRef = useRef<HTMLButtonElement>(null)
 
   const open = (next: Flashcard[]) => {
+    tts.stop()
     setDeck(next)
     setIndex(0)
     setFlipped(false)
@@ -115,6 +118,12 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
   }
 
   const card = deck[index]
+  // 카드를 넘기면 새 카드부터 이어 읽고, 직접 뒤집거나 묶음을 바꾸면 멈춘다.
+  const tts = useTtsCards({ card, onFlip: () => setFlipped(true), onNext: () => go(index + 1) })
+  const flip = () => {
+    tts.stop()
+    setFlipped(!flipped)
+  }
   const status = card && store.progress[card.id]?.status
   const scope = FLASHCARDS.filter((c) => category === 'all' || c.category === category)
   const known = scope.filter((c) => store.progress[c.id]?.status === 'known').length
@@ -137,7 +146,7 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
       if (e.key === ' ') {
         // 버튼에 초점이 있으면 브라우저가 그 버튼을 누르게 둔다.
         if ((e.target as Element).closest('button, a, summary')) return
-        setFlipped(!flipped)
+        flip()
       } else if (e.key === 'ArrowLeft') goBack()
       else if (e.key === 'ArrowRight') go(index + 1)
       else if (rating) rate(rating)
@@ -193,6 +202,14 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
       </div>
 
       <div className="mx-auto max-w-2xl space-y-3">
+        <TtsBar
+          tts={tts}
+          disabled={!card}
+          onStart={() => {
+            setFlipped(false)
+            tts.start()
+          }}
+        />
         <div>
           <div className="mb-1 flex justify-between text-xs text-muted tabular-nums">
             <span>
@@ -212,7 +229,7 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
             <button
               ref={cardRef}
               type="button"
-              onClick={() => setFlipped(!flipped)}
+              onClick={flip}
               onTouchStart={(e) => {
                 const t = e.touches[0]
                 // 두 손가락 확대는 밀기로 보지 않는다.
@@ -304,6 +321,66 @@ function FlashcardDeck({ store }: { store: FlashcardStore }) {
         )}
       </div>
     </div>
+  )
+}
+
+const phaseText = (phase: TtsPhase | null): string => {
+  switch (phase?.name) {
+    case 'question':
+      return '질문을 읽는 중'
+    case 'wait':
+      return `정답까지 ${phase.seconds}초...`
+    case 'answer':
+      return '정답을 읽는 중'
+    case 'next':
+      return '다음 카드로 넘어갑니다'
+    default:
+      return '질문을 읽고 3초 뒤에 정답을 읽습니다'
+  }
+}
+
+/** 화면을 보지 않고도 외울 수 있게 카드를 차례로 읽어 주는 조작 막대. */
+function TtsBar({
+  tts,
+  disabled,
+  onStart,
+}: {
+  tts: ReturnType<typeof useTtsCards>
+  disabled: boolean
+  onStart: () => void
+}) {
+  return (
+    <section aria-label="음성 듣기" className="rounded-2xl border bg-surface p-2.5 shadow-card">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant={tts.playing ? 'secondary' : 'primary'}
+          disabled={!tts.supported || disabled}
+          onClick={tts.playing ? tts.stop : onStart}
+        >
+          {tts.playing ? <Square size={16} aria-hidden /> : <Headphones size={16} aria-hidden />}
+          {tts.playing ? '정지' : '듣기 시작'}
+        </Button>
+        <Segmented
+          label="재생 속도"
+          className="ml-auto"
+          options={TTS_RATES.map((r) => ({ value: String(r), label: `${r.toFixed(1)}x` }))}
+          value={String(tts.rate)}
+          onChange={(r) => tts.setRate(Number(r))}
+        />
+      </div>
+      <p
+        className={cx(
+          'mt-1.5 px-1 text-xs tabular-nums',
+          tts.playing ? 'font-semibold text-accent' : 'text-muted',
+        )}
+      >
+        {!tts.supported
+          ? '이 브라우저는 음성 읽기를 지원하지 않습니다. 최신 Chrome, Edge, Safari에서 쓸 수 있습니다.'
+          : tts.failed
+            ? '음성을 재생하지 못했습니다. 기기의 한국어 음성 설정과 소리를 확인하세요.'
+            : phaseText(tts.phase)}
+      </p>
+    </section>
   )
 }
 

@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { CHEATSHEETS } from '../src/data/cheatsheets.ts'
-import { CATEGORIES } from '../src/data/questions/index.ts'
+import { CATEGORIES } from '../src/data/categories.ts'
 import { renderIndexPage, renderSheetPage, renderSitemap, sheetPath, themeCss } from '../src/lib/seo.ts'
 
 const ROOT = join(import.meta.dirname, '..')

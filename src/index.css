@@ -176,7 +176,154 @@
   margin: 8mm;
 }
 
+/* 시험지는 body에 바로 붙이고 인쇄할 때만 보여 준다 (PrintExamSheet.tsx) */
+.print-exam {
+  display: none;
+}
+
+@page exam {
+  size: A4;
+  margin: 12mm;
+}
+
 @media print {
+  /* 시험지를 인쇄할 때는 앱 화면과 치트시트를 통째로 숨긴다 */
+  [data-print='exam'] #root {
+    display: none !important;
+  }
+  [data-print='exam'] .print-exam {
+    display: block;
+    page: exam;
+    font-size: 9.5pt;
+    line-height: 1.5;
+  }
+  /* 다크 모드의 색이 종이에 남지 않게 한다 */
+  .print-exam * {
+    border-color: #888 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: #000 !important;
+  }
+  .print-exam .exam-head {
+    margin-bottom: 5mm;
+    border-bottom: 0.5mm solid #000 !important;
+    padding-bottom: 2.5mm;
+    text-align: center;
+  }
+  .print-exam h1 {
+    font-size: 16pt;
+    font-weight: 800;
+  }
+  .print-exam .exam-head dl {
+    display: flex;
+    gap: 3mm;
+    margin-top: 3mm;
+  }
+  .print-exam .exam-head dl div {
+    display: flex;
+    flex: 1;
+    border: 0.2mm solid #888;
+  }
+  .print-exam .exam-head dt {
+    border-right: 0.2mm solid #888;
+    padding: 1.5mm 3mm;
+    font-weight: 700;
+  }
+  .print-exam .exam-head dd {
+    flex: 1;
+    padding: 1.5mm 3mm;
+  }
+  .print-exam .exam-score {
+    text-align: right;
+  }
+  .print-exam h2 {
+    font-size: 11pt;
+    font-weight: 800;
+    break-after: avoid;
+  }
+  .print-exam h2 small {
+    font-size: 8.5pt;
+    font-weight: 500;
+  }
+  .print-exam .exam-question {
+    /* 지문, 코드, 답란이 서로 다른 쪽에 떨어지지 않게 한다 */
+    break-inside: avoid;
+    margin-bottom: 7mm;
+  }
+  .print-exam .exam-question > div,
+  .print-exam p {
+    font-size: 9.5pt;
+    line-height: 1.5;
+  }
+  .print-exam pre {
+    margin: 2mm 0;
+    border: 0.2mm solid #888;
+    padding: 2mm 3mm;
+    font-family: var(--font-mono);
+    font-size: 8.5pt;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    break-inside: avoid;
+  }
+  .print-exam .overflow-x-auto {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+  }
+  .print-exam table {
+    width: 100%;
+    font-size: 8.5pt;
+  }
+  .print-exam th,
+  .print-exam td {
+    border: 0.2mm solid #888;
+    padding: 0.8mm 2mm;
+  }
+  .print-exam tr,
+  .print-exam .exam-output,
+  .print-exam .exam-answer,
+  .print-exam .exam-blanks {
+    break-inside: avoid;
+  }
+  .print-exam .exam-answer {
+    margin-top: 2mm;
+    border: 0.3mm solid #000 !important;
+    padding: 1mm 2mm;
+    font-size: 8pt;
+    break-before: avoid;
+  }
+  .print-exam .exam-blanks {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2mm;
+    margin-top: 2mm;
+    break-before: avoid;
+  }
+  .print-exam .exam-blanks span {
+    min-height: 10mm;
+    border: 0.3mm solid #000 !important;
+    padding: 1mm 2mm;
+  }
+  .print-exam .exam-key {
+    break-before: page;
+  }
+  .print-exam .exam-key li {
+    margin-bottom: 4mm;
+    break-inside: avoid;
+  }
+  .print-exam .exam-key h2 {
+    font-size: 9.5pt;
+  }
+  .print-exam .exam-key pre {
+    margin: 1mm 0;
+    padding: 1mm 2mm;
+    font-weight: 700;
+  }
+  .print-exam .exam-key p {
+    font-size: 8.5pt;
+    line-height: 1.45;
+  }
+
   :root,
   .dark {
     color-scheme: light;

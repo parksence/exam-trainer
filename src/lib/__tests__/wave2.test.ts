@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { FLASHCARDS } from '../../data/flashcards.ts'
-import { CATEGORIES, QUESTIONS } from '../../data/questions/index.ts'
+import { CATEGORIES } from '../../data/categories.ts'
+import { QUESTIONS } from '../../data/questions/index.ts'
 import type { Question, QuestionProgress } from '../../types/exam.ts'
 import { isCardDue, migrateLegacyCards, rateFlashcard } from '../flashcards.ts'
 import { swipeDirection } from '../gestures.ts'

@@ -1,20 +1,23 @@
 // 문제 은행 검증: 코드 문제는 실제로 컴파일·실행하고, SQL과 계산 문제는 독립적으로 다시 계산한다.
 // Node의 TypeScript 타입 제거 기능으로 src의 .ts 파일을 직접 불러온다 (Node 22.18 이상).
 import { execFile } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
+import { isDeepStrictEqual, promisify } from 'node:util'
 import { CHEATSHEETS } from '../src/data/cheatsheets.ts'
 import { FLASHCARDS } from '../src/data/flashcards.ts'
 import { MOCK_SET_COUNTS, MOCK_SETS } from '../src/data/mockSets.ts'
 import { NCS_DOMAINS } from '../src/data/ncsDomains.ts'
-import { CATEGORIES, QUESTIONS } from '../src/data/questions/index.ts'
+import { CATEGORIES } from '../src/data/categories.ts'
+import { QUESTIONS } from '../src/data/questions/index.ts'
 import { blankLabels, fillBlanks } from '../src/lib/blanks.ts'
+import { QUESTION_META } from '../src/data/questions/meta.ts'
 import { evaluateRubric, gradeAnswer, parseKeywordGroups } from '../src/lib/grading.ts'
 import { SUBCATEGORIES_BY_CATEGORY, validateQuestion } from '../src/lib/storage.ts'
 import { TREND_TAG } from '../src/lib/tags.ts'
 import { varSteps } from '../src/lib/trace.ts'
+import { buildIndexSource, INDEX_PATH } from './generate-question-index.mjs'
 import { computeCalculations, runSql, SQL_FIXTURES, SQL_WRITING_CHECKS } from './reference-answers.mjs'
 
 const errors = []
@@ -227,6 +230,8 @@ const MIN_ESSAYS = 6
 const MIN_FLASHCARDS = 76
 /** 최신기출경향 태그가 붙은 문제의 최소 개수 */
 const MIN_TREND = 18
+/** 첫 화면에서 받는 문제 인덱스의 최대 크기 */
+const MAX_INDEX_KB = 12
 const REQUIRED_SHEETS = [
   'sheet-coupling-cohesion',
   'sheet-normalization',
@@ -399,6 +404,22 @@ for (const [label, items, key] of [['문제', QUESTIONS, 'questionIds'], ['카�
   }
 }
 
+// ---------- 5. 첫 화면용 문제 인덱스 ----------
+
+if (buildIndexSource(QUESTIONS) !== readFileSync(INDEX_PATH, 'utf8')) {
+  fail('문제 인덱스', '문제와 다릅니다. `pnpm generate:index`로 다시 만드세요')
+}
+let indexed = 0
+if (QUESTION_META.length !== QUESTIONS.length) fail('문제 인덱스', `${QUESTION_META.length}문항 (필요 ${QUESTIONS.length}문항)`)
+for (const [i, q] of QUESTIONS.entries()) {
+  const { id, category, subcategory, type, difficulty, title, tags, source } = q
+  const expected = { id, category, subcategory, type, difficulty, title, tags, source }
+  if (isDeepStrictEqual(QUESTION_META[i], expected)) indexed += 1
+  else fail(q.id, '문제 인덱스의 내용이나 순서가 다릅니다')
+}
+const indexKb = statSync(INDEX_PATH).size / 1024
+if (indexKb > MAX_INDEX_KB) fail('문제 인덱스', `${indexKb.toFixed(1)}KB (최대 ${MAX_INDEX_KB}KB)`)
+
 // ---------- 결과 ----------
 
 const total = (language) => codeQuestions.filter((q) => q.subcategory === language).length
@@ -409,6 +430,7 @@ console.log(
 console.log(`코드 빈칸 치환 실행: ${blankPassed}/${blankQuestions.length} (허용 정답을 포함한 조합 ${variantCount}개)`)
 console.log(`SQL 실행: ${sqlPassed}/${sqlQuestions.length}, SQL 작성: ${writingPassed}/${writingChecks.length}, 계산 재검증: ${calculationPassed}/${calculationQuestions.length}`)
 console.log(`고정 모의고사: ${MOCK_SETS.length}세트 ${usedIn.size}문항, 주요항목 매핑: ${mapped}/${QUESTIONS.length + FLASHCARDS.length}건`)
+console.log(`문제 인덱스 일치: ${indexed}/${QUESTIONS.length} (${indexKb.toFixed(1)}KB)`)
 console.log(`스키마 검사: 문제 ${QUESTIONS.length}개(약술형 ${essays.length}개, 최신 경향 ${trendCount}개), 플래시카드 ${FLASHCARDS.length}장, 치트시트 ${CHEATSHEETS.length}개`)
 if (errors.length > 0) {
   console.error(`\n오류 ${errors.length}건\n${errors.map((e) => `- ${e}`).join('\n')}`)

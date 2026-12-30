@@ -1,4 +1,5 @@
 import type {
+  ActivityLog,
   CategoryId,
   FlashcardMap,
   FlashcardProgress,
@@ -32,6 +33,8 @@ export interface AppState {
   studyPlan?: StudyPlan
   /** 고정한 치트시트의 id */
   pinnedSheets?: string[]
+  /** 날짜별 풀이 수. 예전 데이터에는 없다 */
+  activityLog?: ActivityLog
 }
 
 export interface ExportFile extends AppState {
@@ -341,6 +344,19 @@ function inspect(data: Obj): Inspection {
       rejectList('pinnedSheets는 치트시트 id의 배열이어야 합니다')
     }
   }
+
+  if (data.activityLog !== undefined) {
+    if (isObj(data.activityLog)) {
+      const log: ActivityLog = {}
+      for (const [day, count] of Object.entries(data.activityLog)) {
+        const found = parseLocalDate(day) && isCount(count) ? [] : ['날짜나 풀이 수가 올바르지 않습니다']
+        if (accept(`activityLog.${day}`, found)) log[day] = count as number
+      }
+      state.activityLog = log
+    } else {
+      rejectList('activityLog가 객체가 아닙니다')
+    }
+  }
   return { state, errors, rejected }
 }
 
@@ -381,6 +397,7 @@ export function serializeState(state: AppState, now: Date = new Date()): string 
     flashcards: state.flashcards,
     studyPlan: state.studyPlan,
     pinnedSheets: state.pinnedSheets ?? [],
+    activityLog: state.activityLog,
   }
   return JSON.stringify(file, null, 2)
 }
@@ -592,9 +609,17 @@ function mergeProgress(existing: QuestionProgress, next: QuestionProgress): Ques
   }
 }
 
+/** 두 기기에서 같은 날 푼 문제가 겹칠 수 있으므로 더하지 않고 큰 쪽을 남긴다. */
+function mergeActivity(a: ActivityLog = {}, b: ActivityLog = {}): ActivityLog {
+  const merged = { ...a }
+  for (const [day, count] of Object.entries(b)) merged[day] = Math.max(merged[day] ?? 0, count)
+  return merged
+}
+
 /**
  * 가져온 상태를 현재 상태에 합친다.
  * 커스텀 문제와 모의고사는 id가 같으면 가져온 쪽을 쓰고, 암기 카드는 최근에 평가한 쪽을 쓴다.
+ * 날짜별 풀이 수는 날마다 큰 쪽을 남긴다.
  * 학습 계획은 이 기기에 없을 때만 가져오고, 고정한 치트시트는 양쪽을 모두 남긴다.
  */
 export function mergeStates(current: AppState, incoming: AppState): AppState {
@@ -621,6 +646,9 @@ export function mergeStates(current: AppState, incoming: AppState): AppState {
     flashcards,
     ...(studyPlan ? { studyPlan } : {}),
     pinnedSheets: [...new Set([...(current.pinnedSheets ?? []), ...(incoming.pinnedSheets ?? [])])],
+    ...(current.activityLog || incoming.activityLog
+      ? { activityLog: mergeActivity(current.activityLog, incoming.activityLog) }
+      : {}),
   }
 }
 
@@ -644,6 +672,8 @@ export interface MergeSummary {
   /** 이 기기에 학습 계획이 없어 가져온 계획을 쓰는지 여부 */
   planImported: boolean
   pinsAdded: number
+  /** 풀이 수가 새로 생기거나 늘어나는 날 수 */
+  activityDaysChanged: number
 }
 
 /** 병합하면 무엇이 바뀌는지 센다. 실제 병합 결과와 비교하므로 미리보기와 결과가 어긋나지 않는다. */
@@ -665,6 +695,9 @@ export function summarizeMerge(current: AppState, incoming: AppState): MergeSumm
     cardsUpdated: 0,
     planImported: !current.studyPlan && merged.studyPlan !== undefined,
     pinsAdded: merged.pinnedSheets!.length - new Set(current.pinnedSheets).size,
+    activityDaysChanged: Object.entries(merged.activityLog ?? {}).filter(
+      ([day, count]) => count > (current.activityLog?.[day] ?? 0),
+    ).length,
   }
   for (const [id, after] of Object.entries(merged.progress)) {
     const before = current.progress[id]

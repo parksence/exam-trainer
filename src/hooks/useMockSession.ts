@@ -6,7 +6,6 @@ import {
   parseSession,
   pruneSession,
 } from '../lib/mock.ts'
-import type { Question } from '../types/exam.ts'
 
 const SESSION_KEY = 'exam-trainer:mock-session'
 /** 문항 시간을 저장하는 간격. 매초 저장하지 않되, 창이 갑자기 닫혀도 이만큼만 잃는다. */
@@ -22,7 +21,9 @@ function load(): MockSession | null {
 
 /** 응시 중인 모의고사. 다른 탭 화면으로 이동해도 시간이 흐르고, 마감되면 자동 제출한다. */
 export function useMockSession(
-  questions: ReadonlyMap<string, Question>,
+  questions: ReadonlyMap<string, unknown>,
+  /** 채점할 문제를 받았는지 여부. 받기 전에 시간이 끝났으면 받은 뒤에 제출한다 */
+  ready: boolean,
   onSubmit: (session: MockSession, expired: boolean) => void,
 ) {
   const [stored, setSession] = useState<MockSession | null>(load)
@@ -116,7 +117,7 @@ export function useMockSession(
 
   const deadline = session ? deadlineOf(session) : null
   useEffect(() => {
-    if (deadline === null) return
+    if (deadline === null || !ready) return
     const check = () => {
       if (Date.now() >= deadline) submit(true)
     }
@@ -124,7 +125,7 @@ export function useMockSession(
     // 절전 등으로 타이머가 밀려도 실제 시각과 비교하므로 마감을 놓치지 않는다.
     const timer = setInterval(check, 500)
     return () => clearInterval(timer)
-  }, [deadline, submit])
+  }, [deadline, ready, submit])
 
   return { session, saveFailed, start, update, addTime, submit, discard }
 }

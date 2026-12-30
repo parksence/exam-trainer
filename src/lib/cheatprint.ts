@@ -1,4 +1,4 @@
-import type { Cheatsheet, ProgressMap, Question } from '../types/exam.ts'
+import type { Cheatsheet, ProgressMap, QuestionMeta } from '../types/exam.ts'
 
 export interface PrintNote {
   id: string
@@ -21,7 +21,7 @@ export function sheetsToPrint(
 
 /** 인쇄할 메모. 마지막에 틀린 문제를 앞에 두고, 그 안에서는 최근에 쓴 메모부터 고른다. */
 export function notesToPrint(
-  questions: readonly Question[],
+  questions: readonly QuestionMeta[],
   progress: ProgressMap,
 ): { notes: PrintNote[]; omitted: number } {
   const found = questions

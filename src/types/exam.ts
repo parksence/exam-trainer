@@ -73,6 +73,12 @@ export interface Question {
   createdAt?: string
 }
 
+/** 지문과 해설을 뺀 목록 정보. 목록, 예상 점수, 약점 분석에는 이것만 쓴다. */
+export type QuestionMeta = Pick<
+  Question,
+  'id' | 'category' | 'subcategory' | 'type' | 'difficulty' | 'title' | 'tags' | 'source'
+>
+
 export type AttemptResult = 'correct' | 'wrong' | 'self-correct'
 
 export interface QuestionProgress {
@@ -104,6 +110,9 @@ export interface FlashcardProgress {
   nextReviewAt: string
   updatedAt: string
 }
+
+/** 현지 날짜(YYYY-MM-DD)마다 푼 문항 수 */
+export type ActivityLog = Record<string, number>
 
 export type FlashcardMap = Record<string, FlashcardProgress>
 

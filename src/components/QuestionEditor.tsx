@@ -1,6 +1,6 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
+import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/categories.ts'
 import {
   EMPTY_FORM,
   type QuestionForm,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CATEGORIES, QUESTIONS } from '../../data/questions/index.ts'
+import { CATEGORIES } from '../../data/categories.ts'
+import { QUESTIONS } from '../../data/questions/index.ts'
 import type { AttemptResult, ProgressMap } from '../../types/exam.ts'
 import {
   BOX_INTERVALS_MS,

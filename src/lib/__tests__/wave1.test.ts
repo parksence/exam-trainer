@@ -306,6 +306,7 @@ describe('summarizeMerge', () => {
       cardsAdded: 0,
       cardsUpdated: 0,
       planImported: false,
+      activityDaysChanged: 0,
       pinsAdded: 0,
     })
   })

@@ -1,4 +1,4 @@
-import { CATEGORIES, CATEGORY_BY_ID } from '../data/questions/index.ts'
+import { CATEGORIES, CATEGORY_BY_ID } from '../data/categories.ts'
 import { DEFAULT_PLAN, parseLocalDate, toLocalDate } from './studyPlan.ts'
 import type {
   AttemptResult,
@@ -7,6 +7,7 @@ import type {
   MockExamRecord,
   ProgressMap,
   Question,
+  QuestionMeta,
   QuestionProgress,
   StudyPlan,
 } from '../types/exam.ts'
@@ -128,7 +129,7 @@ export function isDue(progress: QuestionProgress, now: Date = new Date()): boole
 }
 
 /** 영역마다 하나씩 돌아가며 놓는다. 영역 안의 순서는 그대로 둔다. */
-function interleaveCategories(questions: Question[]): Question[] {
+function interleaveCategories<T extends QuestionMeta>(questions: readonly T[]): T[] {
   const groups = CATEGORIES.map((c) => questions.filter((q) => q.category === c.id))
   const longest = Math.max(...groups.map((g) => g.length))
   return Array.from({ length: longest }, (_, i) => groups.flatMap((g) => g[i] ?? [])).flat()
@@ -147,14 +148,14 @@ export interface QueueOptions {
  * 틀린 문제는 복습 시점과 관계없이 넣고, 맞힌 문제는 시점이 지나야 넣는다.
  * 새 문제는 한 영역이 이어지지 않도록 네 영역을 번갈아 놓는다.
  */
-export function buildReviewQueue(
-  questions: Question[],
+export function buildReviewQueue<T extends QuestionMeta>(
+  questions: readonly T[],
   progress: ProgressMap,
   { now = new Date(), limit, category, includeNew = true }: QueueOptions = {},
-): Question[] {
-  const wrong: Array<[Question, QuestionProgress]> = []
-  const due: Array<[Question, QuestionProgress]> = []
-  const fresh: Question[] = []
+): T[] {
+  const wrong: Array<[T, QuestionProgress]> = []
+  const due: Array<[T, QuestionProgress]> = []
+  const fresh: T[] = []
 
   for (const question of questions) {
     if (category && question.category !== category) continue
@@ -164,7 +165,7 @@ export function buildReviewQueue(
     else if (isDue(p, now)) due.push([question, p])
   }
 
-  const byReviewTime = (a: [Question, QuestionProgress], b: [Question, QuestionProgress]) =>
+  const byReviewTime = (a: [T, QuestionProgress], b: [T, QuestionProgress]) =>
     Date.parse(a[1].nextReviewAt) - Date.parse(b[1].nextReviewAt)
   const queue = [
     ...wrong.sort(byReviewTime).map(([q]) => q),
@@ -174,30 +175,30 @@ export function buildReviewQueue(
   return limit === undefined ? queue : queue.slice(0, Math.max(0, limit))
 }
 
-export interface DailySession {
+export interface DailySession<T extends QuestionMeta = QuestionMeta> {
   /** 오늘 한 번이라도 푼 문제 수 */
   done: number
   /** 하루 목표. 0이면 제한 없음 */
   goal: number
   completed: boolean
   /** 목표를 채우기 위해 지금 풀 문제. 목표를 채웠으면 빈 배열 */
-  today: Question[]
+  today: T[]
   /** 목표와 관계없이 풀 수 있는 전체 복습 목록 */
-  queue: Question[]
+  queue: T[]
 }
 
 /**
  * 오늘 풀 분량을 정한다. 오늘 이미 푼 문제는 다시 풀어도 목표에 세지 않으므로,
  * 복습 시점이 된 것만 앞에 덧붙이고 목표만큼은 오늘 풀지 않은 문제로 채운다.
  */
-export function buildDailySession(
-  questions: Question[],
+export function buildDailySession<T extends QuestionMeta>(
+  questions: readonly T[],
   progress: ProgressMap,
   plan: StudyPlan = DEFAULT_PLAN,
   now: Date = new Date(),
-): DailySession {
+): DailySession<T> {
   const todayKey = toLocalDate(now)
-  const solvedToday = (q: Question): boolean => {
+  const solvedToday = (q: T): boolean => {
     const p = progress[q.id]
     return p !== undefined && p.attempts > 0 && toLocalDate(new Date(p.lastAttemptAt)) === todayKey
   }
@@ -251,7 +252,7 @@ const SHRINKAGE = 3
  * 복습할 때를 넘긴 문제는 지난 날만큼 숙련도를 낮춘다. 영역의 문제를 모두 풀면 보정이 사라진다. 전혀 풀지 않은 영역은 0점이다.
  */
 export function estimateScore(
-  questions: Question[],
+  questions: readonly QuestionMeta[],
   progress: ProgressMap,
   now: Date = new Date(),
 ): ScoreEstimate {
@@ -312,15 +313,15 @@ export function shuffle<T>(items: readonly T[], rng: Rng = Math.random): T[] {
 }
 
 /** 세부 과목을 번갈아 뽑아 한쪽으로 쏠리지 않게 한다. */
-function pickBalanced(pool: Question[], count: number, rng: Rng): Question[] {
-  const groups = new Map<string, Question[]>()
+function pickBalanced<T extends QuestionMeta>(pool: readonly T[], count: number, rng: Rng): T[] {
+  const groups = new Map<string, T[]>()
   for (const q of shuffle(pool, rng)) {
     const group = groups.get(q.subcategory)
     if (group) group.push(q)
     else groups.set(q.subcategory, [q])
   }
   const order = shuffle([...groups.values()], rng)
-  const picked: Question[] = []
+  const picked: T[] = []
   while (picked.length < count) {
     for (const group of order) {
       const q = group.pop()
@@ -347,10 +348,10 @@ export function recentExamQuestionIds(exams: MockExamRecord[], count = 2): strin
 }
 
 /** 영역별 문항 수에 맞춰 뽑는다. 기본은 코드 8, SQL/DB 3, 네트워크/보안 4, SW공학 5로 20문항이다. */
-export function generateMockExam(
-  questions: Question[],
+export function generateMockExam<T extends QuestionMeta>(
+  questions: readonly T[],
   options: Rng | MockExamOptions = {},
-): Question[] {
+): T[] {
   const { rng = Math.random, recentQuestionIds = [], counts = EXAM_PRESETS.standard.counts }: MockExamOptions =
     typeof options === 'function' ? { rng: options } : options
   // 같은 문제가 여러 번 나왔으면 가장 최근 순번을 남긴다.

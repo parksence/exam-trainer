@@ -1,9 +1,10 @@
 import { AlertCircle, ChevronDown, ChevronRight, RotateCcw, Target, Timer } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
 import { CategoryIcon } from '../components/category.tsx'
+import { StudyCharts } from '../components/StudyCharts.tsx'
 import { StudyPlanBar } from '../components/StudyPlanBar.tsx'
 import { Badge, Button, cx, Panel, ProgressBar } from '../components/ui.tsx'
-import { CATEGORIES, CATEGORY_BY_ID } from '../data/questions/index.ts'
+import { CATEGORIES, CATEGORY_BY_ID } from '../data/categories.ts'
 import type { ExamStore } from '../hooks/useExamStore.ts'
 import { examSetLabel, formatDateTime, formatDuration } from '../lib/format.ts'
 import { analyzeNcsCoverage, type NcsLevel } from '../lib/ncs.ts'
@@ -271,6 +272,8 @@ export function DashboardView({
           onClick={() => onPractice({ ...DEFAULT_FILTERS, category: weakest })}
         />
       </section>
+
+      <StudyCharts state={store.state} />
 
       <section>
         <h2 className="mb-2 px-1 text-[15px] font-bold">영역별 현황</h2>

@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Flag, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Flag, Printer, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { CategoryIcon } from '../components/category.tsx'
 import {
@@ -11,8 +11,9 @@ import {
 import { Scratchpad } from '../components/Scratchpad.tsx'
 import { Badge, Button, ConfirmDialog, cx, Panel, Segmented } from '../components/ui.tsx'
 import { MOCK_SETS } from '../data/mockSets.ts'
-import { CATEGORIES } from '../data/questions/index.ts'
-import type { ExamStore } from '../hooks/useExamStore.ts'
+import { CATEGORIES } from '../data/categories.ts'
+import type { LoadedStore } from '../hooks/useExamStore.ts'
+import { type PrintExam, toPrintExam } from '../lib/examPrint.ts'
 import type { MockSessionStore } from '../hooks/useMockSession.ts'
 import { examSetLabel, formatClock, formatDateTime, formatDuration } from '../lib/format.ts'
 import { deadlineOf, elapsedTick, isAnswered, type MockSession, setStats } from '../lib/mock.ts'
@@ -26,12 +27,14 @@ export function MockExamView({
   recordId,
   onSelectRecord,
   onReviewWrong,
+  onPrint,
 }: {
-  store: ExamStore
+  store: LoadedStore
   mock: MockSessionStore
   recordId: string | undefined
   onSelectRecord: (id: string | undefined) => void
   onReviewWrong: () => void
+  onPrint: (exam: PrintExam | null) => void
 }) {
   const record = store.state.mockExams.find((m) => m.id === recordId)
   if (record) {
@@ -42,11 +45,12 @@ export function MockExamView({
         store={store}
         onBack={() => onSelectRecord(undefined)}
         onReviewWrong={onReviewWrong}
+        onPrint={onPrint}
       />
     )
   }
   if (mock.session) return <ExamRunner session={mock.session} mock={mock} store={store} />
-  return <ExamStart store={store} onStart={mock.start} onSelectRecord={onSelectRecord} />
+  return <ExamStart store={store} onStart={mock.start} onSelectRecord={onSelectRecord} onPrint={onPrint} />
 }
 
 // ---------- 시작 ----------
@@ -71,10 +75,12 @@ function ExamStart({
   store,
   onStart,
   onSelectRecord,
+  onPrint,
 }: {
-  store: ExamStore
+  store: LoadedStore
   onStart: MockSessionStore['start']
   onSelectRecord: (id: string) => void
+  onPrint: (exam: PrintExam | null) => void
 }) {
   const [limit, setLimit] = useState<(typeof LIMITS)[number]['value']>('150')
   const [preset, setPreset] = useState<ExamPreset>('standard')
@@ -115,7 +121,8 @@ function ExamStart({
       <section>
         <h2 className="px-1 text-[15px] font-bold">회차별 고정 모의고사 (1~5회)</h2>
         <p className="mb-2 px-1 text-xs text-muted">
-          회차마다 문항이 정해져 있고 서로 겹치지 않습니다. 출제 비중은 모두 8:3:4:5입니다.
+          회차마다 문항이 정해져 있고 서로 겹치지 않습니다. 출제 비중은 모두 8:3:4:5이며, 프린터 버튼으로 종이
+          시험지와 해설지를 뽑을 수 있습니다.
         </p>
         <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {MOCK_SETS.map((set) => {
@@ -123,7 +130,7 @@ function ExamStart({
             return (
               <li
                 key={set.id}
-                className="flex items-center gap-3 rounded-2xl border bg-surface p-3.5 shadow-card"
+                className="flex items-center gap-2 rounded-2xl border bg-surface p-3.5 shadow-card"
               >
                 <div className="min-w-0 flex-1">
                   <h3 className="flex flex-wrap items-center gap-1.5 text-[15px] font-bold">
@@ -134,6 +141,21 @@ function ExamStart({
                     {s ? `최고 ${s.best}점 · ${s.attempts}회 응시` : '아직 응시하지 않음'}
                   </p>
                 </div>
+                <Button
+                  aria-label={`고정 ${set.round}회 시험지 인쇄`}
+                  title="시험지 인쇄"
+                  className="shrink-0 px-0"
+                  onClick={() =>
+                    onPrint(
+                      toPrintExam(
+                        `정보처리기사 실기 고정 모의고사 ${set.round}회`,
+                        set.questionIds.flatMap((id) => store.byId.get(id) ?? []),
+                      ),
+                    )
+                  }
+                >
+                  <Printer size={18} aria-hidden />
+                </Button>
                 <Button
                   variant={s ? 'secondary' : 'primary'}
                   aria-label={`고정 ${set.round}회 ${s ? '재응시' : '시작'}`}
@@ -235,7 +257,7 @@ function ExamRunner({
 }: {
   session: MockSession
   mock: MockSessionStore
-  store: ExamStore
+  store: LoadedStore
 }) {
   const [showPlate, setShowPlate] = useState(false)
   const [dialog, setDialog] = useState<'submit' | 'discard' | null>(null)
@@ -438,11 +460,13 @@ function ExamResult({
   store,
   onBack,
   onReviewWrong,
+  onPrint,
 }: {
   record: MockExamRecord
-  store: ExamStore
+  store: LoadedStore
   onBack: () => void
   onReviewWrong: () => void
+  onPrint: (exam: PrintExam | null) => void
 }) {
   const [openId, setOpenId] = useState<string>()
   const wrongCount = record.answers.filter((a) => !a.isCorrect).length
@@ -467,6 +491,19 @@ function ExamResult({
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" disabled={wrongCount === 0} onClick={onReviewWrong}>
               틀린 문제 복습하러 가기
+            </Button>
+            <Button
+              onClick={() =>
+                onPrint(
+                  toPrintExam(
+                    `모의고사 ${record.setId ? examSetLabel(record.setId) : '랜덤'} 시험지`,
+                    record.answers.flatMap((a) => store.byId.get(a.questionId) ?? []),
+                  ),
+                )
+              }
+            >
+              <Printer size={16} aria-hidden />
+              시험지 인쇄
             </Button>
             <Button onClick={onBack}>목록으로</Button>
           </div>

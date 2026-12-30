@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { ExamTimeAlert } from './components/ExamTimeAlert.tsx'
-import { Button, cx } from './components/ui.tsx'
+import { Button, cx, EmptyState, Panel } from './components/ui.tsx'
 import { useExamStore } from './hooks/useExamStore.ts'
 import { useFlashcards } from './hooks/useFlashcards.ts'
 import { useHashView, type ViewId } from './hooks/useHashView.ts'
@@ -24,12 +24,15 @@ import { recoveryMessage } from './lib/format.ts'
 import { DEFAULT_FILTERS, type PracticeFilters } from './lib/practice.ts'
 import { clearPracticeSession, loadPracticeSession } from './lib/practiceSession.ts'
 import { estimateScore } from './lib/srs.ts'
+import type { PrintExam } from './lib/examPrint.ts'
 import { DashboardView } from './views/DashboardView.tsx'
-import { PracticeView } from './views/PracticeView.tsx'
 
+const loadPractice = () => import('./views/PracticeView.tsx')
 const loadManage = () => import('./views/ManageView.tsx')
 const loadMock = () => import('./views/MockExamView.tsx')
 const loadStudy = () => import('./views/StudyAidView.tsx')
+const PracticeView = lazy(() => loadPractice().then((m) => ({ default: m.PracticeView })))
+const PrintExamSheet = lazy(() => import('./components/PrintExamSheet.tsx'))
 const ManageView = lazy(() => loadManage().then((m) => ({ default: m.ManageView })))
 const MockExamView = lazy(() => loadMock().then((m) => ({ default: m.MockExamView })))
 const StudyAidView = lazy(() => loadStudy().then((m) => ({ default: m.StudyAidView })))
@@ -52,6 +55,7 @@ interface PracticeRequest {
 
 export default function App() {
   const store = useExamStore()
+  const { bank, loadBank } = store
   const cards = useFlashcards(store)
   const pwa = usePwaUpdate()
   const theme = useTheme()
@@ -71,12 +75,13 @@ export default function App() {
   useEffect(() => {
     // 브라우저가 공간을 정리할 때 학습 기록을 지우지 않도록 요청한다. 거절해도 그대로 쓸 수 있다.
     navigator.storage?.persist?.().catch(() => {})
-    // 첫 화면을 그린 뒤 나머지 화면을 미리 받아, 이동할 때 기다리거나 연결이 끊겨 실패하지 않게 한다.
+    // 첫 화면을 그린 뒤 문제와 나머지 화면을 미리 받아, 이동할 때 기다리거나 연결이 끊겨 실패하지 않게 한다.
     const timer = setTimeout(() => {
-      for (const load of [loadMock, loadStudy, loadManage]) load().catch(() => {})
-    }, 2000)
+      loadBank()
+      for (const load of [loadPractice, loadMock, loadStudy, loadManage]) load().catch(() => {})
+    }, 1000)
     return () => clearTimeout(timer)
-  }, [])
+  }, [loadBank])
 
   const mainRef = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -85,12 +90,22 @@ export default function App() {
     document.title = tab && view !== 'dashboard' ? `${tab.label} · ${APP_TITLE}` : APP_TITLE
   }, [view])
 
-  const mock = useMockSession(store.byId, (session, expired) => {
+  const mock = useMockSession(store.byId, bank !== null, (session, expired) => {
     store.submitExam(session)
     setRecordId(session.id)
     setExpiredNotice(expired)
     window.scrollTo(0, 0)
   })
+
+  // 응시 중인 시험은 다른 화면에 있어도 시간이 끝나면 채점해야 하므로 바로 받는다.
+  const needsBank = view === 'practice' || view === 'mock' || view === 'manage' || mock.session !== null
+  useEffect(() => {
+    if (needsBank) loadBank()
+  }, [needsBank, loadBank])
+  const loadedStore = useMemo(() => bank && { ...store, ...bank }, [store, bank])
+  const waiting = store.bankFailed ? <BankError onRetry={loadBank} /> : <ViewSkeleton />
+
+  const [printExam, setPrintExam] = useState<PrintExam | null>(null)
 
   const estimate = useMemo(
     () => estimateScore(store.questions, store.state.progress),
@@ -249,18 +264,27 @@ export default function App() {
           />
         )}
         <div hidden={view !== 'practice'}>
-          <PracticeView
-            key={practice.key}
-            store={store}
-            active={view === 'practice'}
-            initialFilters={practice.filters}
-            focusId={practice.focusId}
-          />
+          {loadedStore ? (
+            <Suspense fallback={<ViewSkeleton />}>
+              <PracticeView
+                key={practice.key}
+                store={loadedStore}
+                active={view === 'practice'}
+                initialFilters={practice.filters}
+                focusId={practice.focusId}
+                onPrint={setPrintExam}
+              />
+            </Suspense>
+          ) : (
+            waiting
+          )}
         </div>
-        {view === 'mock' && (
+        {view === 'mock' && !loadedStore && waiting}
+        {view === 'mock' && loadedStore && (
           <Suspense fallback={<ViewSkeleton />}>
             <MockExamView
-              store={store}
+              store={loadedStore}
+              onPrint={setPrintExam}
               mock={mock}
               recordId={recordId}
               onSelectRecord={(id) => {
@@ -295,6 +319,12 @@ export default function App() {
         </div>
       </main>
 
+      {printExam && (
+        <Suspense fallback={null}>
+          <PrintExamSheet exam={printExam} onDone={() => setPrintExam(null)} />
+        </Suspense>
+      )}
+
       <nav
         aria-label="주 메뉴"
         className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-line/70 bg-surface/88 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
@@ -328,6 +358,22 @@ export default function App() {
         ))}
       </nav>
     </div>
+  )
+}
+
+function BankError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <Panel>
+      <EmptyState title="문제를 불러오지 못했습니다">
+        <p className="text-sm text-muted">인터넷 연결을 확인하고 다시 시도하세요. 학습 기록은 그대로 있습니다.</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button variant="primary" onClick={onRetry}>
+            다시 시도
+          </Button>
+          <Button onClick={() => location.reload()}>새로고침</Button>
+        </div>
+      </EmptyState>
+    </Panel>
   )
 }
 

@@ -1,6 +1,7 @@
 import { Download, Pencil, Play, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { QuestionBadges } from '../components/question.tsx'
+import { ShareCard } from '../components/ShareCard.tsx'
 import { QuestionEditor } from '../components/QuestionEditor.tsx'
 import { Button, ConfirmDialog, cx, Panel } from '../components/ui.tsx'
 import type { ExamStore } from '../hooks/useExamStore.ts'
@@ -214,6 +215,7 @@ function describeMerge(current: AppState, incoming: AppState): string[] {
       ['추가', s.cardsAdded],
       ['갱신', s.cardsUpdated],
     ]),
+    ...(s.activityDaysChanged > 0 ? [`날짜별 풀이 수: ${s.activityDaysChanged}일 갱신`] : []),
     ...(s.pinsAdded > 0 ? [`고정한 치트시트: 추가 ${s.pinsAdded}개`] : []),
     ...(incoming.studyPlan
       ? [`학습 계획: ${s.planImported ? '백업의 시험일과 하루 목표를 가져옴' : '지금 설정 유지'}`]
@@ -233,6 +235,17 @@ function BackupSection({ store }: { store: ExamStore }) {
     [store.state, incoming],
   )
 
+  // 공유 코드 입력란이 길어도 바로 볼 수 있게 병합 미리보기로 옮긴다.
+  const previewRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (incoming) previewRef.current?.focus()
+  }, [incoming])
+  const open = (name: string, state: AppState) => {
+    setMessage('')
+    setErrors([])
+    setIncoming({ name, state })
+  }
+
   const download = () => {
     downloadJson(serializeState(store.state), backupFileName())
     setLastBackupAt(writeLastBackupAt())
@@ -250,7 +263,7 @@ function BackupSection({ store }: { store: ExamStore }) {
     }
     const result = parseExport(text)
     setErrors(result.ok ? [] : result.errors)
-    if (result.ok) setIncoming({ name: file.name, state: result.state })
+    if (result.ok) open(file.name, result.state)
   }
 
   const apply = (next: AppState, done: string) => {
@@ -307,55 +320,66 @@ function BackupSection({ store }: { store: ExamStore }) {
           </div>
         )}
 
-        {incoming && (
-          <div className="rounded-xl bg-accent-soft px-3.5 py-3 text-sm">
-            <p className="font-semibold">{incoming.name}</p>
-            <p className="mt-0.5">
-              풀이 기록 {Object.keys(incoming.state.progress).length}개, 나만의 문제{' '}
-              {incoming.state.customQuestions.length}개, 모의고사 {incoming.state.mockExams.length}회,
-              암기 카드 {Object.keys(incoming.state.flashcards).length}장
-            </p>
-            <h3 className="mt-2 font-semibold">병합하면 이렇게 바뀝니다</h3>
-            <ul className="mt-0.5 list-disc pl-5 tabular-nums">
-              {preview.map((text) => (
-                <li key={text}>{text}</li>
-              ))}
-            </ul>
-            <p className="mt-1.5 text-xs text-sub">
-              풀이 기록은 문제마다 더 최근에 푼 쪽을 쓰고, 서로 다른 메모는 모두 남깁니다. 덮어쓰면 지금
-              데이터가 사라집니다.
-            </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <Button
-                variant="primary"
-                onClick={() =>
-                  apply(mergeStates(store.state, incoming.state), '백업 데이터를 병합했습니다.')
-                }
-              >
-                병합하기
-              </Button>
-              <Button variant="danger" onClick={() => setConfirmOverwrite(true)}>
-                덮어쓰기
-              </Button>
-              <Button variant="ghost" onClick={() => setIncoming(null)}>
-                취소
-              </Button>
-            </div>
-          </div>
-        )}
-        <p role="status" className={cx('text-sm font-medium text-ok', !message && 'sr-only')}>
-          {message}
-        </p>
       </Panel>
+
+      <div className="mt-3">
+        <ShareCard state={store.state} onIncoming={open} />
+      </div>
+
+      {incoming && (
+        <div
+          ref={previewRef}
+          tabIndex={-1}
+          role="region"
+          aria-label="가져올 데이터 확인"
+          className="mt-3 scroll-mt-18 rounded-2xl bg-accent-soft px-4 py-3.5 text-sm outline-none"
+        >
+          <p className="font-semibold">{incoming.name}</p>
+          <p className="mt-0.5">
+            풀이 기록 {Object.keys(incoming.state.progress).length}개, 나만의 문제{' '}
+            {incoming.state.customQuestions.length}개, 모의고사 {incoming.state.mockExams.length}회,
+            암기 카드 {Object.keys(incoming.state.flashcards).length}장
+          </p>
+          <h3 className="mt-2 font-semibold">병합하면 이렇게 바뀝니다</h3>
+          <ul className="mt-0.5 list-disc pl-5 tabular-nums">
+            {preview.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-xs text-sub">
+            풀이 기록은 문제마다 더 최근에 푼 쪽을 쓰고, 서로 다른 메모는 모두 남깁니다. 덮어쓰면 지금
+            데이터가 사라집니다.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              onClick={() =>
+                apply(mergeStates(store.state, incoming.state), '가져온 데이터를 병합했습니다.')
+              }
+            >
+              병합하기
+            </Button>
+            <Button variant="danger" onClick={() => setConfirmOverwrite(true)}>
+              덮어쓰기
+            </Button>
+            <Button variant="ghost" onClick={() => setIncoming(null)}>
+              취소
+            </Button>
+          </div>
+        </div>
+      )}
+      <p role="status" className={cx('mt-3 px-1 text-sm font-medium text-ok', !message && 'sr-only')}>
+        {message}
+      </p>
       <ConfirmDialog
         open={confirmOverwrite}
         title="지금 데이터를 덮어쓸까요?"
         confirmLabel="덮어쓰기"
         danger
         onCancel={() => setConfirmOverwrite(false)}
-        onConfirm={() => incoming && apply(incoming.state, '백업 데이터로 덮어썼습니다.')}
+        onConfirm={() => incoming && apply(incoming.state, '가져온 데이터로 덮어썼습니다.')}
       >
-        <p>현재 풀이 기록과 나만의 문제가 백업 파일의 내용으로 바뀝니다. 되돌릴 수 없습니다.</p>
+        <p>현재 풀이 기록과 나만의 문제가 가져온 데이터의 내용으로 바뀝니다. 되돌릴 수 없습니다.</p>
       </ConfirmDialog>
     </section>
   )
