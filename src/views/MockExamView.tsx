@@ -1,7 +1,7 @@
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Flag, Printer, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { CategoryIcon } from '../components/category.tsx'
-import { OpenBookLinks } from '../components/DocsAndLab.tsx'
+import { OpenBookBar, OpenBookLinks } from '../components/DocsAndLab.tsx'
 import {
   AnswerCompare,
   AnswerInput,
@@ -105,7 +105,7 @@ function ExamStart({
   const wanted = presets
     ? EXAM_PRESETS[preset].counts
     : size
-      ? scaleCounts(track.defaultExamCounts, size.total)
+      ? (size.counts ?? scaleCounts(track.defaultExamCounts, size.total))
       : track.defaultExamCounts
   const counts = fitCounts(wanted, pool)
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
@@ -118,13 +118,13 @@ function ExamStart({
     const recentQuestionIds = recentExamQuestionIds(store.state.mockExams)
     onStart(
       limitSec,
-      generateMockExam(pool, { recentQuestionIds, counts, grouped: sizes !== undefined }).map((q) => q.id),
+      generateMockExam(pool, { recentQuestionIds, counts, grouped: track.groupedExam }).map((q) => q.id),
     )
   }
   return (
     <div className="space-y-4">
       <Panel>
-        <h1 className="text-lg font-bold">{size ? '과목별 모의고사' : `${total}문항 실전 모의고사`}</h1>
+        <h1 className="text-lg font-bold">{track.groupedExam ? '과목별 모의고사' : `${total}문항 ${size === sizes?.[0] ? '실전 ' : ''}모의고사`}</h1>
         <p className="mt-1 text-sm text-sub">
           {total}문항이 나오고{' '}
           {track.categoryWeights ? '배점은 영역별 비중에 따라 다릅니다' : `문항당 ${Math.round(10000 / total) / 100}점입니다`}.{' '}
@@ -140,9 +140,10 @@ function ExamStart({
           </p>
         )}
         {sizes && (
-          <div role="group" aria-label="응시 규모" className="mt-3 grid gap-2 sm:grid-cols-3">
+          <div role="group" aria-label="응시 규모" className={cx('mt-3 grid gap-2', sizes.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3')}>
             {sizes.map((s) => {
               const perSubject = s.total / track.categories.length
+              const split = s.counts ?? scaleCounts(track.defaultExamCounts, s.total)
               return (
                 <button
                   key={s.total}
@@ -159,9 +160,9 @@ function ExamStart({
                     <span className={cx('text-sm', s === size ? 'text-accent' : 'text-sub')}>{s.minutes}분</span>
                   </span>
                   <span className="mt-0.5 block text-xs text-sub tabular-nums">
-                    과목마다 {perSubject}문항
-                    {track.minCategoryScore !== undefined &&
-                      `, ${minCorrect(perSubject, track.minCategoryScore)}문항 미만이면 과락`}
+                    {track.minCategoryScore === undefined
+                      ? `영역별 ${track.categories.map((c) => split[c.id]).join(':')} · ${track.passScore}점 이상 합격`
+                      : `과목마다 ${perSubject}문항, ${minCorrect(perSubject, track.minCategoryScore)}문항 미만이면 과락`}
                   </span>
                 </button>
               )
@@ -238,7 +239,7 @@ function ExamStart({
       <Panel>
         <h2 className="text-[15px] font-bold">랜덤 모의고사</h2>
         <p className="mt-0.5 text-xs text-muted">
-          {presets ? '고른 출제 비중으로' : size ? '과목 순서대로 같은 수만큼' : '실제 시험의 비중에 맞춰'} 매번 새로 뽑습니다. 최근 두 번의 시험에 나온 문제는 되도록 뺍니다.
+          {presets ? '고른 출제 비중으로' : track.groupedExam ? '과목 순서대로 같은 수만큼' : '실제 시험의 비중에 맞춰'} 매번 새로 뽑습니다. 최근 두 번의 시험에 나온 문제는 되도록 뺍니다.
         </p>
         {presets && (
           <>
@@ -350,7 +351,7 @@ function ExamRunner({
   )
 
   const sections = useMemo(
-    () => (store.track.examSizes ? examSections(questionIds, (q) => store.byId.get(q)?.category) : null),
+    () => (store.track.groupedExam ? examSections(questionIds, (q) => store.byId.get(q)?.category) : null),
     [questionIds, store.byId, store.track],
   )
 
@@ -418,8 +419,15 @@ function ExamRunner({
     <div className="space-y-3">
       <h1 className="sr-only">모의고사 응시</h1>
       <div className="sticky top-14 z-10 -mx-3 -mt-3 border-b bg-surface/85 px-3 backdrop-blur-md py-1.5 md:-mx-4 md:-mt-4 md:px-4">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2">
           <ExamClock session={session} />
+          {/* 휴대폰에서는 둘째 줄로 내려간다. */}
+          {store.track.features.openBookDocs && (
+            <OpenBookBar
+              docs={store.track.features.openBookDocs}
+              className="order-last w-full md:order-none md:ml-2 md:w-auto"
+            />
+          )}
           <Button
             variant="ghost"
             aria-expanded={showPlate}
@@ -531,7 +539,6 @@ function ExamRunner({
             storageKey={`${session.id}:${id}`}
             defaultTab={question.code && question.code.language !== 'yaml' ? 'table' : 'memo'}
           />
-          {store.track.features.openBookDocs && <OpenBookLinks docs={store.track.features.openBookDocs} />}
         </QuestionSplit>
       </Panel>
 

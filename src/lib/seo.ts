@@ -1,11 +1,15 @@
 // 검색 엔진과 공유 링크용 정적 요약집을 만드는 순수 함수. 파일 쓰기는 scripts/generate-seo.mjs가 맡는다.
-import type { CategoryMeta, Cheatsheet, CheatsheetSection } from '../types/exam.ts'
+import { DEFAULT_TRACK } from '../data/tracks.ts'
+import type { Cheatsheet, CheatsheetSection, ExamTrackConfig } from '../types/exam.ts'
 
 export const SITE = 'https://exam.hjparkk.com'
 const APP_NAME = 'IT 자격증 합격 트레이너'
 /** 공유 이미지에 적힌 글자 */
-const IMAGE_ALT = '정보처리기사 실기 합격 트레이너'
-const BOOK_NAME = '정보처리기사 실기 요약집'
+const IMAGE_ALT = 'IT 자격증 합격 트레이너. 정처기 실기, 2027 정처기 필기, CKA'
+const bookName = (track: ExamTrackConfig): string => `${track.name} 요약집`
+/** 앱에서 그 시험의 화면을 여는 주소. 실기는 예전부터 쓰던 짧은 주소를 유지한다. */
+const appLink = (track: ExamTrackConfig, view: 'practice' | 'study'): string =>
+  track.id === DEFAULT_TRACK ? `/#${view}` : `/#${track.id}/${view}`
 const FONT =
   'https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css'
 
@@ -52,6 +56,7 @@ h1,h2,h3{letter-spacing:-.025em;line-height:1.35}
 .card h2,.group h2{margin-bottom:10px;font-size:18px;font-weight:700}
 .card ul{padding-left:20px}
 .card li+li{margin-top:4px}
+.card ul+.table{margin-top:12px}
 .table{overflow-x:auto;border:1px solid var(--c-line);border-radius:12px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{padding:8px 12px;text-align:left;vertical-align:top;overflow-wrap:break-word}
@@ -62,6 +67,10 @@ tbody th{font-weight:600}
 .warn h2{color:var(--c-warn)}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .group{margin-top:20px}
+.track{margin-top:32px;padding-top:20px;border-top:1px solid var(--c-line)}
+.track h2{font-size:22px;font-weight:800}
+.track>p{margin-top:2px;color:var(--c-sub);font-size:14px}
+.track h3{margin:16px 0 8px;font-size:15px;font-weight:700}
 .links{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:10px;padding:0;list-style:none}
 .links a{display:block;height:100%;padding:14px 16px;border:1px solid var(--c-line);border-radius:16px;background:var(--c-surface);box-shadow:var(--s-card);color:var(--c-ink)}
 .links a:hover{border-color:var(--c-accent-fill);text-decoration:none}
@@ -140,7 +149,7 @@ ${structured.map((data) => `<script type="application/ld+json">${jsonLd(data)}</
 </head>
 <body>
 <header class="top"><div class="wrap">
-<a class="brand" href="/"><img src="/favicon.svg" width="30" height="30" alt="" />정처기 실기</a>
+<a class="brand" href="/"><img src="/favicon.svg" width="30" height="30" alt="" />${APP_NAME}</a>
 <a class="btn main" href="/">트레이너 열기</a>
 </div></header>
 <main class="wrap">
@@ -183,7 +192,7 @@ const PUBLISHER = { '@type': 'Organization', name: APP_NAME, url: `${SITE}/` }
 
 const list = (items: string[]): string => `<ul>${items.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul>`
 
-const sheetLinks = (sheets: Cheatsheet[]): string =>
+const sheetLinks = (sheets: readonly Cheatsheet[]): string =>
   `<ul class="links">${sheets
     .map(
       (s) =>
@@ -206,20 +215,20 @@ function renderSection({ heading, items, table }: CheatsheetSection): string {
 
 export function renderSheetPage(
   sheet: Cheatsheet,
-  sheets: Cheatsheet[],
-  categories: CategoryMeta[],
+  sheets: readonly Cheatsheet[],
+  track: ExamTrackConfig,
   theme: string,
 ): string {
   const path = sheetPath(sheet.id)
   const crumbs = [HOME, BOOK, { name: sheet.title, path }]
-  const category = categories.find((c) => c.id === sheet.category)?.label ?? ''
+  const category = track.categories.find((c) => c.id === sheet.category)?.label ?? ''
   const headings = sheet.sections.map((s) => s.heading).join(', ')
-  const description = `정보처리기사 실기 ${sheet.title} 요약: ${headings}. ${sheet.summary}`
+  const description = `${track.name} ${sheet.title} 요약: ${headings}. ${sheet.summary}`
   const pitfalls =
     sheet.pitfalls.length > 0 ? `<section class="card warn"><h2>시험장 주의사항</h2>${list(sheet.pitfalls)}</section>` : ''
   return page({
     path,
-    title: `${sheet.title} · ${BOOK_NAME}`,
+    title: `${sheet.title} · ${bookName(track)}`,
     description,
     ogType: 'article',
     theme,
@@ -228,7 +237,7 @@ export function renderSheetPage(
       {
         '@context': 'https://schema.org',
         '@type': ['Article', 'LearningResource'],
-        headline: `${sheet.title} · ${BOOK_NAME}`,
+        headline: `${sheet.title} · ${bookName(track)}`,
         name: sheet.title,
         description,
         url: SITE + path,
@@ -244,24 +253,38 @@ export function renderSheetPage(
     ],
     body: `${breadcrumbNav(crumbs)}
 <article>
-<div class="hero"><span class="badge">${escapeHtml(category)}</span><h1>${escapeHtml(sheet.title)}</h1><p>${escapeHtml(sheet.summary)}</p></div>
+<div class="hero"><span class="badge">${escapeHtml(`${track.shortName} · ${category}`)}</span><h1>${escapeHtml(sheet.title)}</h1><p>${escapeHtml(sheet.summary)}</p></div>
 ${sheet.sections.map(renderSection).join('\n')}
 ${pitfalls}
 </article>
-<section class="card"><h2>바로 연습하기</h2><p>읽은 내용은 문제로 풀고 카드로 떠올려 보면 오래 남습니다.</p><div class="actions"><a class="btn main" href="/#practice">앱에서 문제 풀기</a><a class="btn" href="/#study">암기 카드로 복습</a></div></section>
-<nav class="group" aria-label="다른 치트시트"><h2>다른 치트시트</h2>${sheetLinks(sheets.filter((s) => s.id !== sheet.id))}</nav>`,
+<section class="card"><h2>바로 연습하기</h2><p>읽은 내용은 문제로 풀고 카드로 떠올려 보면 오래 남습니다.</p><div class="actions"><a class="btn main" href="${appLink(track, 'practice')}">앱에서 문제 풀기</a><a class="btn" href="${appLink(track, 'study')}">암기 카드로 복습</a></div></section>
+<nav class="group" aria-label="다른 치트시트"><h2>${escapeHtml(track.shortName)}의 다른 치트시트</h2>${sheetLinks(sheets.filter((s) => s.id !== sheet.id))}</nav>`,
   })
 }
 
-export function renderIndexPage(sheets: Cheatsheet[], categories: CategoryMeta[], theme: string): string {
-  const crumbs = [HOME, BOOK]
-  const description = `정보처리기사 실기 시험 직전에 볼 치트시트 ${sheets.length}개입니다. ${sheets.map((s) => s.title).join(', ')}을 표와 목록으로 정리했습니다.`
-  const groups = categories
+/** 시험 하나와 그 시험의 치트시트 */
+export interface SheetGroup {
+  track: ExamTrackConfig
+  sheets: readonly Cheatsheet[]
+}
+
+function renderTrack({ track, sheets }: SheetGroup): string {
+  const groups = track.categories
     .map((c) => ({ label: c.label, sheets: sheets.filter((s) => s.category === c.id) }))
     .filter((g) => g.sheets.length > 0)
+  return `<section class="track" id="${track.id}"><h2>${escapeHtml(track.name)}</h2><p>${escapeHtml(track.badge)} · 치트시트 ${sheets.length}개</p>
+${groups.map((g) => `<h3>${escapeHtml(g.label)}</h3>${sheetLinks(g.sheets)}`).join('\n')}
+<div class="actions"><a class="btn" href="${appLink(track, 'practice')}">${escapeHtml(track.shortName)} 문제 풀기</a><a class="btn" href="${appLink(track, 'study')}">암기 카드로 복습</a></div></section>`
+}
+
+/** 모든 시험의 치트시트를 시험별로 나눈 목차 */
+export function renderIndexPage(groups: readonly SheetGroup[], theme: string): string {
+  const crumbs = [HOME, BOOK]
+  const sheets = groups.flatMap((g) => g.sheets)
+  const description = `${groups.map((g) => g.track.name).join(', ')} 시험 직전에 볼 치트시트 ${sheets.length}개를 시험별로 모았습니다. 핵심 개념과 명령을 표와 목록으로 정리했습니다.`
   return page({
     path: BOOK.path,
-    title: `과목별 치트시트 · ${BOOK_NAME}`,
+    title: `시험별 치트시트 · ${APP_NAME}`,
     description,
     ogType: 'website',
     theme,
@@ -270,7 +293,7 @@ export function renderIndexPage(sheets: Cheatsheet[], categories: CategoryMeta[]
       {
         '@context': 'https://schema.org',
         '@type': ['CollectionPage', 'LearningResource'],
-        name: BOOK_NAME,
+        name: `${APP_NAME} 요약집`,
         description,
         url: SITE + BOOK.path,
         inLanguage: 'ko',
@@ -281,12 +304,14 @@ export function renderIndexPage(sheets: Cheatsheet[], categories: CategoryMeta[]
       },
     ],
     body: `${breadcrumbNav(crumbs)}
-<div class="hero"><h1>${BOOK_NAME}</h1><p>시험 직전에 다시 볼 내용만 과목별로 모은 치트시트 ${sheets.length}개입니다.</p><div class="actions"><a class="btn main" href="/">트레이너에서 문제 풀기</a><a class="btn" href="/#study">암기 카드로 복습</a></div></div>
-${groups.map((g) => `<section class="group"><h2>${escapeHtml(g.label)}</h2>${sheetLinks(g.sheets)}</section>`).join('\n')}`,
+<div class="hero"><h1>시험별 치트시트</h1><p>시험 직전에 다시 볼 내용만 모은 치트시트 ${sheets.length}개입니다.</p><nav class="actions" aria-label="시험 선택">${groups
+      .map((g) => `<a class="btn" href="#${g.track.id}">${escapeHtml(g.track.shortName)} ${g.sheets.length}개</a>`)
+      .join('')}</nav></div>
+${groups.map(renderTrack).join('\n')}`,
   })
 }
 
-export function renderSitemap(sheets: Cheatsheet[]): string {
+export function renderSitemap(sheets: readonly Cheatsheet[]): string {
   const urls = ['/', BOOK.path, ...sheets.map((s) => sheetPath(s.id))]
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

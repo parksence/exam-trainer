@@ -3,13 +3,15 @@ import robots from '../../../public/robots.txt?raw'
 import notFound from '../../../public/404.html?raw'
 import { CHEATSHEETS } from '../../data/cheatsheets.ts'
 import { CATEGORIES } from '../../data/categories.ts'
+import { TRACKS } from '../../data/tracks.ts'
 import indexCss from '../../index.css?raw'
 import type { Cheatsheet } from '../../types/exam.ts'
 import { escapeHtml, jsonLd, renderIndexPage, renderSheetPage, renderSitemap, sheetPath, SITE, themeCss } from '../seo.ts'
 
 const theme = themeCss(indexCss)
-const pages = CHEATSHEETS.map((s) => ({ sheet: s, html: renderSheetPage(s, CHEATSHEETS, CATEGORIES, theme) }))
-const index = renderIndexPage(CHEATSHEETS, CATEGORIES, theme)
+const track = TRACKS['eip-practical']
+const pages = CHEATSHEETS.map((s) => ({ sheet: s, html: renderSheetPage(s, CHEATSHEETS, track, theme) }))
+const index = renderIndexPage([{ track, sheets: CHEATSHEETS }], theme)
 const structured = (html: string) =>
   [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]!))
 
@@ -34,7 +36,7 @@ describe('이스케이프', () => {
       sections: [{ heading: evil, items: [evil], table: { headers: [evil], rows: [[evil, evil]] } }],
       pitfalls: [evil],
     }
-    for (const html of [renderSheetPage(sheet, [sheet, { ...sheet, id: 'c' }], CATEGORIES, theme), renderIndexPage([sheet], CATEGORIES, theme)]) {
+    for (const html of [renderSheetPage(sheet, [sheet, { ...sheet, id: 'c' }], track, theme), renderIndexPage([{ track, sheets: [sheet] }], theme)]) {
       expect(html).not.toContain('<img src=x')
       expect(html).not.toContain('a"b')
       expect(structured(html)).toHaveLength(2)
@@ -76,7 +78,7 @@ describe('치트시트 페이지', () => {
 
   it('목차가 모든 치트시트와 앱으로 이어진다', () => {
     for (const s of CHEATSHEETS) expect(index).toContain(`<a href="${sheetPath(s.id)}"`)
-    for (const c of CATEGORIES) expect(index).toContain(`<h2>${escapeHtml(c.label)}</h2>`)
+    for (const c of CATEGORIES) expect(index).toContain(`<h3>${escapeHtml(c.label)}</h3>`)
     expect(index).toContain('href="/"')
     expect(index).not.toMatch(/\*\*|undefined/)
   })

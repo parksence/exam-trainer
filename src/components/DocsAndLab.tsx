@@ -1,5 +1,5 @@
 import { BookOpenText, ChevronDown, ExternalLink, Search, Terminal } from 'lucide-react'
-import type { DocsRef } from '../types/exam.ts'
+import type { DocsRef, OpenBookDoc } from '../types/exam.ts'
 import { CodeBlock } from './CodeBlock.tsx'
 import { cx } from './ui.tsx'
 
@@ -65,7 +65,7 @@ export function OpenBookLinks({
   docs,
   className,
 }: {
-  docs: ReadonlyArray<{ label: string; url: string }>
+  docs: readonly OpenBookDoc[]
   className?: string
 }) {
   return (
@@ -85,5 +85,30 @@ export function OpenBookLinks({
         </a>
       ))}
     </div>
+  )
+}
+
+/** 응시 화면 위쪽에 늘 떠 있는 문서 링크. 문항을 옮겨 다녀도 같은 자리에 있다. */
+export function OpenBookBar({ docs, className }: { docs: readonly OpenBookDoc[]; className?: string }) {
+  return (
+    <nav aria-label="시험 중 볼 수 있는 공식 문서" className={cx('flex items-center text-[13px]', className)}>
+      <BookOpenText size={16} aria-hidden className="mr-1 shrink-0 text-muted" />
+      {docs.map(
+        (d) =>
+          d.hud && (
+            <a
+              key={d.url}
+              href={d.url}
+              target="_blank"
+              rel="noopener"
+              className="inline-flex min-h-11 items-center gap-0.5 rounded-lg px-1.5 font-semibold whitespace-nowrap text-accent hover:underline md:min-h-8"
+            >
+              {d.hud}
+              <span className="sr-only"> (새 창)</span>
+              <ExternalLink size={12} aria-hidden />
+            </a>
+          ),
+      )}
+    </nav>
   )
 }

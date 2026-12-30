@@ -2,7 +2,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { CHEATSHEETS } from '../src/data/cheatsheets.ts'
-import { CATEGORIES } from '../src/data/categories.ts'
+import { CKA } from '../src/data/tracks/cka/index.ts'
+import { EIP_WRITTEN } from '../src/data/tracks/eipWritten/index.ts'
+import { TRACKS } from '../src/data/tracks.ts'
 import { renderIndexPage, renderSheetPage, renderSitemap, sheetPath, themeCss } from '../src/lib/seo.ts'
 
 const ROOT = join(import.meta.dirname, '..')
@@ -10,10 +12,17 @@ const DIST = join(ROOT, 'dist')
 if (!existsSync(join(DIST, 'index.html'))) throw new Error('dist/index.html이 없습니다. vite build를 먼저 실행하세요.')
 
 const theme = themeCss(readFileSync(join(ROOT, 'src/index.css'), 'utf8'))
+const groups = [
+  { track: TRACKS['eip-practical'], sheets: CHEATSHEETS },
+  { track: TRACKS['eip-written'], sheets: EIP_WRITTEN.cheatsheets },
+  { track: TRACKS.cka, sheets: CKA.cheatsheets },
+]
 const files = new Map([
-  ['/cheatsheets/index.html', renderIndexPage(CHEATSHEETS, CATEGORIES, theme)],
-  ...CHEATSHEETS.map((s) => [`${sheetPath(s.id)}index.html`, renderSheetPage(s, CHEATSHEETS, CATEGORIES, theme)]),
-  ['/sitemap.xml', renderSitemap(CHEATSHEETS)],
+  ['/cheatsheets/index.html', renderIndexPage(groups, theme)],
+  ...groups.flatMap(({ track, sheets }) =>
+    sheets.map((s) => [`${sheetPath(s.id)}index.html`, renderSheetPage(s, sheets, track, theme)]),
+  ),
+  ['/sitemap.xml', renderSitemap(groups.flatMap((g) => g.sheets))],
 ])
 
 for (const [file, text] of files) {
@@ -24,4 +33,4 @@ for (const [file, text] of files) {
   mkdirSync(dirname(target), { recursive: true })
   writeFileSync(target, text)
 }
-console.log(`정적 요약집 생성: 페이지 ${files.size - 1}개, sitemap.xml`)
+console.log(`정적 요약집 생성: 페이지 ${files.size - 1}개(시험 ${groups.length}개), sitemap.xml`)

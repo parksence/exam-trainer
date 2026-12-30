@@ -5,18 +5,20 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual, promisify } from 'node:util'
+import { parseAllDocuments } from 'yaml'
 import { CHEATSHEETS } from '../src/data/cheatsheets.ts'
 import { FLASHCARDS } from '../src/data/flashcards.ts'
 import { MOCK_SET_COUNTS, MOCK_SETS } from '../src/data/mockSets.ts'
 import { NCS_DOMAINS } from '../src/data/ncsDomains.ts'
 import { ALL_CATEGORIES, CATEGORIES } from '../src/data/categories.ts'
-import { CKA } from '../src/data/tracks/cka.ts'
+import { CKA } from '../src/data/tracks/cka/index.ts'
 import { EIP_WRITTEN } from '../src/data/tracks/eipWritten/index.ts'
 import { TRACK_META } from '../src/data/tracks/meta.ts'
 import { TRACKS } from '../src/data/tracks.ts'
 import { QUESTIONS } from '../src/data/questions/index.ts'
 import { blankLabels, fillBlanks } from '../src/lib/blanks.ts'
 import { QUESTION_META } from '../src/data/questions/meta.ts'
+import { compareCli, tokenize } from '../src/lib/kubectl.ts'
 import { evaluateRubric, gradeAnswer, parseKeywordGroups } from '../src/lib/grading.ts'
 import { SUBCATEGORIES_BY_CATEGORY, validateQuestion } from '../src/lib/storage.ts'
 import { TREND_TAG } from '../src/lib/tags.ts'
@@ -553,6 +555,144 @@ for (const [id, expected] of writtenChoices) {
   else fail(id, `계산 결과 불일치: 실제 ${expected}, 정답 보기 ${actual}`)
 }
 
+// ---------- 8. CKA 60문항 ----------
+
+const CKA_QUESTIONS = { 'cka-troubleshoot': 18, 'cka-arch': 15, 'cka-net': 12, 'cka-workloads': 9, 'cka-storage': 6 }
+const CKA_TYPES = { 'cli-command': 24, 'yaml-blank': 20, 'short-answer': 16 }
+const CKA_CARDS_PER_CATEGORY = 8
+const CKA_SHEETS = ['sheet-cka-kubectl', 'sheet-cka-cluster', 'sheet-cka-network', 'sheet-cka-workloads', 'sheet-cka-troubleshoot']
+const MIN_LABS = 30
+const MIN_GATEWAY = 3
+const DOCS_URL = /^https:\/\/(kubernetes\.io\/docs|helm\.sh\/docs|gateway-api\.sigs\.k8s\.io)\//
+/** 문항에 나오는 리소스의 apiVersion */
+const API_VERSIONS = {
+  ClusterRole: 'rbac.authorization.k8s.io/v1',
+  ClusterRoleBinding: 'rbac.authorization.k8s.io/v1',
+  DaemonSet: 'apps/v1',
+  Deployment: 'apps/v1',
+  Gateway: 'gateway.networking.k8s.io/v1',
+  HTTPRoute: 'gateway.networking.k8s.io/v1',
+  HorizontalPodAutoscaler: 'autoscaling/v2',
+  Ingress: 'networking.k8s.io/v1',
+  NetworkPolicy: 'networking.k8s.io/v1',
+  PersistentVolume: 'v1',
+  PersistentVolumeClaim: 'v1',
+  Pod: 'v1',
+  Service: 'v1',
+  StorageClass: 'storage.k8s.io/v1',
+}
+
+/** YAML을 파서로 읽어 문법 오류와 쿠버네티스 필수 필드를 확인한다. 문제가 있으면 예외를 던진다. */
+function checkManifest(source) {
+  const documents = parseAllDocuments(source)
+  if (documents.length === 0) throw new Error('YAML 문서가 없습니다')
+  for (const document of documents) {
+    const problem = document.errors[0] ?? document.warnings[0]
+    if (problem) throw new Error(`YAML 오류: ${problem.message}`)
+    const resource = document.toJS()
+    // Kustomization은 클러스터에 만드는 리소스가 아니라 이름이 없다.
+    if (resource?.kind === 'Kustomization') continue
+    if (!resource?.metadata?.name) throw new Error('metadata.name이 없습니다')
+    if (!API_VERSIONS[resource.kind]) throw new Error(`모르는 kind입니다: ${resource.kind}`)
+    if (resource.apiVersion !== API_VERSIONS[resource.kind]) {
+      throw new Error(`${resource.kind}의 apiVersion이 ${API_VERSIONS[resource.kind]}이 아닙니다: ${resource.apiVersion}`)
+    }
+  }
+}
+
+const ckaPassed = { yaml: 0, cli: 0, lab: 0 }
+let yamlVariants = 0
+const attempt = (where, check) => {
+  try {
+    check()
+    return true
+  } catch (error) {
+    fail(where, error.message)
+    return false
+  }
+}
+const countBy = (items, key) => Object.fromEntries([...Map.groupBy(items, (i) => i[key])].map(([k, v]) => [k, v.length]))
+if (!isDeepStrictEqual(countBy(CKA.questions, 'category'), CKA_QUESTIONS)) fail('CKA 영역별 문제 수', JSON.stringify(countBy(CKA.questions, 'category')))
+if (!isDeepStrictEqual(countBy(CKA.questions, 'type'), CKA_TYPES)) fail('CKA 유형별 문제 수', JSON.stringify(countBy(CKA.questions, 'type')))
+for (const c of TRACKS.cka.categories) {
+  const cards = CKA.flashcards.filter((card) => card.category === c.id).length
+  if (cards !== CKA_CARDS_PER_CATEGORY) fail(c.id, `카드 ${cards}장 (필요 ${CKA_CARDS_PER_CATEGORY}장)`)
+  for (const s of c.subcategories) {
+    if (!CKA.questions.some((q) => q.subcategory === s)) fail(c.id, `${s} 문제가 없습니다`)
+  }
+}
+if (CKA.cheatsheets.map((s) => s.id).join() !== CKA_SHEETS.join()) fail('CKA 치트시트', `필요한 것: ${CKA_SHEETS.join(', ')}`)
+for (const sheet of CKA.cheatsheets) {
+  if (sheet.sections.length === 0 || sheet.pitfalls.length === 0) fail(sheet.id, '내용이 비어 있습니다')
+}
+const gatewayCount = CKA.questions.filter((q) => q.subcategory === 'cka-gateway').length
+if (gatewayCount < MIN_GATEWAY) fail('Gateway API', `문제 ${gatewayCount}개 (최소 ${MIN_GATEWAY}개)`)
+
+for (const q of CKA.questions) {
+  if (!DOCS_URL.test(q.docsRef?.url ?? '') || !q.docsRef.keywords) fail(q.id, '허용된 공식 문서 주소와 검색어가 필요합니다')
+  if (q.type === 'yaml-blank') {
+    if (q.code.language !== 'yaml' || !q.ordered) fail(q.id, 'YAML 코드와 ordered가 필요합니다')
+    for (const cell of q.answers[0].split(',').map((a) => a.trim())) {
+      if (cell.length > 3 && q.hints.some((h) => h.includes(cell))) fail(q.id, `힌트에 정답이 들어 있습니다: ${cell}`)
+    }
+    const ok = blankVariants(q).every((answers) =>
+      attempt(q.id, () => {
+        const source = fillBlanks(q.code.content, answers)
+        if (blankLabels(source).length > 0) throw new Error('채우지 못한 빈칸이 있습니다')
+        checkManifest(source)
+        if (!gradeAnswer(answers.join(', '), q).isCorrect) throw new Error(`채점에서 오답 처리됩니다: ${answers.join(', ')}`)
+        yamlVariants += 1
+      }),
+    )
+    if (ok) ckaPassed.yaml += 1
+  } else if (q.code?.language === 'yaml') {
+    attempt(q.id, () => checkManifest(q.code.content.replace('( ? )', 'Always')))
+  }
+  if (q.type === 'cli-command') {
+    const ok = q.answers.every((answer) =>
+      attempt(q.id, () => {
+        if (tokenize(answer) === null) throw new Error(`명령을 해석하지 못합니다: ${answer}`)
+        for (const variant of [answer, answer.replace(/^kubectl /, 'k '), `sudo ${answer}`]) {
+          const result = compareCli(variant, q.answers)
+          if (!result.isCorrect) throw new Error(`자기 정답과 다릅니다: ${variant} (${result.feedback})`)
+        }
+        // 플래그를 하나라도 빼면 오답이어야 한다.
+        const shorter = answer.replace(/ --?[a-z][\w-]*(?:[= ][^-\s]\S*)?$/, '')
+        if (shorter !== answer && !q.answers.includes(shorter) && compareCli(shorter, q.answers).isCorrect) {
+          throw new Error(`플래그가 빠져도 정답이 됩니다: ${shorter}`)
+        }
+      }),
+    )
+    if (ok) ckaPassed.cli += 1
+  }
+}
+
+// 실습 스크립트는 실행하지 않고 셸 문법과 안에 든 YAML만 확인한다.
+const labs = CKA.questions.filter((q) => q.localLab)
+if (labs.length < MIN_LABS) fail('CKA 실습', `${labs.length}개 (최소 ${MIN_LABS}개)`)
+await Promise.all(
+  labs.map(async (q) => {
+    try {
+      await run('bash', ['-n', '-c', q.localLab])
+      for (const [, source] of q.localLab.matchAll(/kubectl apply [^\n]*-f - <<'EOF'\n(.*?)\nEOF(?:\n|$)/gs)) checkManifest(source)
+      if (!q.localLab.startsWith('# 연습용 클러스터') || !q.localLab.endsWith('kind delete cluster --name cka-lab')) {
+        throw new Error('실습 클러스터를 만들고 지우는 줄이 없습니다')
+      }
+      ckaPassed.lab += 1
+    } catch (error) {
+      fail(q.id, `실습 스크립트: ${error.stderr || error.message}`)
+    }
+  }),
+)
+
+const TOTALS = { 문제: 258, 카드: 156, 치트시트: 19 }
+const totals = {
+  문제: QUESTIONS.length + EIP_WRITTEN.questions.length + CKA.questions.length,
+  카드: FLASHCARDS.length + EIP_WRITTEN.flashcards.length + CKA.flashcards.length,
+  치트시트: CHEATSHEETS.length + EIP_WRITTEN.cheatsheets.length + CKA.cheatsheets.length,
+}
+if (!isDeepStrictEqual(totals, TOTALS)) fail('전체 수량', `${JSON.stringify(totals)} (필요 ${JSON.stringify(TOTALS)})`)
+
 // ---------- 결과 ----------
 
 const total = (language) => codeQuestions.filter((q) => q.subcategory === language).length
@@ -569,7 +709,12 @@ console.log(
   `필기: 문제 ${EIP_WRITTEN.questions.length}개, 플래시카드 ${EIP_WRITTEN.flashcards.length}장, 치트시트 ${EIP_WRITTEN.cheatsheets.length}개, ` +
     `정답 번호 분포 ${answerCounts.join('/')}, 코드·SQL 실행 ${choicePassed}/${choiceCode.length}, 계산 재검증 ${writtenCalculated}/${writtenChoices.length}`,
 )
-console.log(`CKA: 문제 ${CKA.questions.length}개`)
+console.log(
+  `CKA: 문제 ${CKA.questions.length}개, 플래시카드 ${CKA.flashcards.length}장, 치트시트 ${CKA.cheatsheets.length}개, ` +
+    `YAML 파싱 ${ckaPassed.yaml}/${CKA_TYPES['yaml-blank']} (조합 ${yamlVariants}개), CLI 동치 ${ckaPassed.cli}/${CKA_TYPES['cli-command']}, ` +
+    `실습 스크립트 문법 ${ckaPassed.lab}/${labs.length}`,
+)
+console.log(`전체: 문제 ${totals.문제}개, 플래시카드 ${totals.카드}장, 치트시트 ${totals.치트시트}개`)
 if (errors.length > 0) {
   console.error(`\n오류 ${errors.length}건\n${errors.map((e) => `- ${e}`).join('\n')}`)
   process.exitCode = 1

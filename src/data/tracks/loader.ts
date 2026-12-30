@@ -13,7 +13,7 @@ const LOADERS: Record<ExamTrackId, () => Promise<TrackContent>> = {
     return { questions, flashcards: FLASHCARDS, cheatsheets: CHEATSHEETS, mockSets: MOCK_SETS }
   },
   'eip-written': async () => (await import('./eipWritten/index.ts')).EIP_WRITTEN,
-  cka: async () => (await import('./cka.ts')).CKA,
+  cka: async () => (await import('./cka/index.ts')).CKA,
 }
 
 const loaded: Partial<Record<ExamTrackId, TrackContent>> = {}

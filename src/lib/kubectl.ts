@@ -309,7 +309,9 @@ function normalizeFlags(flags: Map<string, string[]>): Map<string, string[]> {
   )
 }
 
-function parseCommand(tokens: string[]): Command {
+function parseCommand(all: string[]): Command {
+  // 관리자 권한으로 실행해도 하는 일은 같다.
+  const tokens = all[0] === 'sudo' ? all.slice(1) : all
   const start = tokens.findIndex((t) => !/^[A-Z_][A-Z0-9_]*=/.test(t))
   const env = tokens.slice(0, start < 0 ? undefined : start).sort()
   const [first = '', ...args] = start < 0 ? [] : tokens.slice(start)

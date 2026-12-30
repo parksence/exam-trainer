@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CATEGORIES, CKA_CATEGORIES, WRITTEN_CATEGORIES } from '../../data/categories.ts'
 import { QUESTIONS } from '../../data/questions/index.ts'
-import { CKA } from '../../data/tracks/cka.ts'
+import { CKA } from '../../data/tracks/cka/index.ts'
 import { EIP_WRITTEN } from '../../data/tracks/eipWritten/index.ts'
 import { loadedTrack, loadTrack } from '../../data/tracks/loader.ts'
 import { TRACK_META } from '../../data/tracks/meta.ts'
@@ -51,6 +51,8 @@ import { trackStorage } from '../trackStorage.ts'
 import { summarizeTrack } from '../trackSummary.ts'
 
 /** 과목마다 한 문항씩 고른 작은 시험 */
+/** 영역마다 첫 문항 하나씩. 문항이 늘어도 배점 계산이 달라지지 않는다. */
+const CKA_FIVE = CKA.questions.filter((q) => q.id.endsWith('-01'))
 const WRITTEN_FOUR = EIP_WRITTEN.questions.filter((q) => q.id.endsWith('-01'))
 
 const NOW = new Date('2026-12-30T09:00:00.000Z')
@@ -368,7 +370,7 @@ describe('kubectl 동치 채점', () => {
 
 describe('4지선다와 YAML 빈칸', () => {
   const written = EIP_WRITTEN.questions
-  const yaml = CKA.questions.find((q) => q.type === 'yaml-blank')!
+  const yaml = CKA.questions.find((q) => q.id === 'cka-net-01')!
 
   it('고른 번호가 정답과 정확히 같아야 한다', () => {
     for (const q of written) {
@@ -496,12 +498,12 @@ describe('트랙별 합격 판정', () => {
   })
 
   it('응시부터 채점까지 트랙 기준을 적용하고, 자가 정답으로 과락이 풀리면 표시를 지운다', () => {
-    const byId = new Map(CKA.questions.map((q) => [q.id, q]))
+    const byId = new Map(CKA_FIVE.map((q) => [q.id, q]))
     const session: MockSession = {
       id: 'exam-cka',
       startedAt: NOW.toISOString(),
       limitSec: null,
-      questionIds: CKA.questions.map((q) => q.id),
+      questionIds: CKA_FIVE.map((q) => q.id),
       answers: {
         'cka-ts-01': 'k logs -p api -c app -n payments',
         'cka-arch-01': 'k create role pod-reader --verb=get,list,watch --resource=po --namespace dev',
@@ -552,8 +554,8 @@ describe('트랙 설정과 학습 자료', () => {
   it('트랙의 자료를 따로 받고 목록 정보와 문제가 일치한다', async () => {
     expect(loadedTrack('cka')).toBeUndefined()
     const contents = await Promise.all(TRACK_IDS.map(loadTrack))
-    expect(contents.map((c) => c.questions.length)).toEqual([118, 80, 5])
-    expect(contents.map((c) => [c.flashcards.length, c.cheatsheets.length])).toEqual([[76, 10], [40, 4], [5, 1]])
+    expect(contents.map((c) => c.questions.length)).toEqual([118, 80, 60])
+    expect(contents.map((c) => [c.flashcards.length, c.cheatsheets.length])).toEqual([[76, 10], [40, 4], [40, 5]])
     expect(contents[0]!.mockSets).toHaveLength(5)
     expect(loadedTrack('cka')).toBe(contents[2])
     TRACK_IDS.forEach((id, i) => {
@@ -566,15 +568,15 @@ describe('트랙 설정과 학습 자료', () => {
   })
 
   it('준비된 문제만큼만 출제하고 영역을 섞는다', () => {
-    const counts = fitCounts(TRACKS.cka.defaultExamCounts, CKA.questions)
-    const picked = generateMockExam(CKA.questions, { rng: createRng(1), counts })
-    expect(picked.map((q) => q.id).sort()).toEqual(CKA.questions.map((q) => q.id).sort())
+    const counts = fitCounts(TRACKS.cka.defaultExamCounts, CKA_FIVE)
+    const picked = generateMockExam(CKA_FIVE, { rng: createRng(1), counts })
+    expect(picked.map((q) => q.id).sort()).toEqual(CKA_FIVE.map((q) => q.id).sort())
     expect(fitCounts(TRACKS['eip-practical'].defaultExamCounts, QUESTIONS)).toEqual(TRACKS['eip-practical'].defaultExamCounts)
   })
 
   it('트랙 카드의 통계는 그 트랙의 기록만 센다', () => {
     const { tracks } = withProgress('cka', 'cka-ts-01')
-    expect(summarizeTrack('cka', tracks.cka, NOW)).toMatchObject({ solved: 1, total: 5, estimate: { score: 30 } })
+    expect(summarizeTrack('cka', tracks.cka, NOW)).toMatchObject({ solved: 1, total: 60 })
     expect(summarizeTrack('eip-written', tracks['eip-written'], NOW)).toMatchObject({ solved: 0, total: 80 })
   })
 })

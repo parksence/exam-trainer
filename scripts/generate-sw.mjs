@@ -75,7 +75,9 @@ async function respond(request, path) {
   } catch (error) {
     if (request.mode !== 'navigate') throw error
     // 오프라인에서는 같은 치트시트가 들어 있는 앱으로 보낸다.
-    return Response.redirect(path.startsWith('/cheatsheets') ? '/#study' : '/')
+    if (!path.startsWith('/cheatsheets')) return Response.redirect('/')
+    const track = path.includes('/sheet-cka-') ? 'cka/' : path.includes('/sheet-w-') ? 'eip-written/' : ''
+    return Response.redirect('/#' + track + 'study')
   }
 }
 

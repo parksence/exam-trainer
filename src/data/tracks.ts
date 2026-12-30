@@ -44,6 +44,7 @@ export const TRACKS: Record<ExamTrackId, ExamTrackConfig> = {
       { total: 40, label: '빠른 40문항', minutes: 60 },
       { total: 20, label: '미니 20문항', minutes: 30 },
     ],
+    groupedExam: true,
     questionTypes: ['multiple-choice'],
     guide: {
       title: '2027~2029년 필기 기준 요약',
@@ -67,6 +68,16 @@ export const TRACKS: Record<ExamTrackId, ExamTrackConfig> = {
     focusDurationMin: 60,
     categories: CKA_CATEGORIES,
     defaultExamCounts: countsOf(CKA_CATEGORIES),
+    examSizes: [
+      { total: 20, label: '실전 20문항', minutes: 120 },
+      {
+        total: 10,
+        label: '빠른 10문항',
+        minutes: 60,
+        // 6:5:4:3:2는 절반으로 나누어떨어지지 않아 문항 수를 직접 정한다.
+        counts: { 'cka-troubleshoot': 3, 'cka-arch': 3, 'cka-net': 2, 'cka-workloads': 1, 'cka-storage': 1 },
+      },
+    ],
     categoryWeights: {
       'cka-troubleshoot': 30,
       'cka-arch': 25,
@@ -89,10 +100,10 @@ export const TRACKS: Record<ExamTrackId, ExamTrackConfig> = {
       calcDrill: false,
       fixedSets: false,
       openBookDocs: [
-        { label: 'Kubernetes 문서', url: 'https://kubernetes.io/docs/' },
+        { label: 'Kubernetes 문서', url: 'https://kubernetes.io/docs/', hud: 'Kubernetes 문서' },
+        { label: 'Gateway API 문서', url: 'https://gateway-api.sigs.k8s.io/', hud: 'Gateway API' },
         { label: 'Kubernetes 블로그', url: 'https://kubernetes.io/blog/' },
-        { label: 'Helm 문서', url: 'https://helm.sh/docs/' },
-        { label: 'Gateway API 문서', url: 'https://gateway-api.sigs.k8s.io/' },
+        { label: 'Helm 문서', url: 'https://helm.sh/docs/', hud: 'Helm' },
       ],
     },
   },

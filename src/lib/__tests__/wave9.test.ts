@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CATEGORY_BY_ID, WRITTEN_CATEGORIES } from '../../data/categories.ts'
-import { CKA } from '../../data/tracks/cka.ts'
+import { CKA } from '../../data/tracks/cka/index.ts'
 import { EIP_WRITTEN } from '../../data/tracks/eipWritten/index.ts'
 import { TRACK_META } from '../../data/tracks/meta.ts'
 import { TRACKS } from '../../data/tracks.ts'
@@ -144,7 +144,7 @@ describe('필기 학습 자료', () => {
       expect(CATEGORY_BY_ID[q.category].subcategories).toContain(q.subcategory)
       expect(['1', '2', '3', '4'].filter((n) => gradeAnswer(n, q).isCorrect), q.id).toEqual(q.answers)
     }
-    expect(new Set([...questions, ...CKA.questions].map((q) => q.id)).size).toBe(85)
+    expect(new Set([...questions, ...CKA.questions].map((q) => q.id)).size).toBe(140)
   })
 
   it('정답 번호가 과목마다, 전체에서 고르다', () => {
