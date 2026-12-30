@@ -478,6 +478,107 @@ int main(void) {
     ],
     tags: ['함수 포인터', '콜백', '배열'],
   },
+  {
+    ...common,
+    id: 'prog-c-12',
+    subcategory: 'c',
+    difficulty: 3,
+    title: '이진 트리의 전위 순회와 후위 순회',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성)`,
+    code: {
+      language: 'c',
+      content: String.raw`#include <stdio.h>
+
+struct node {
+    char data;
+    struct node *left;
+    struct node *right;
+};
+
+int count = 0;
+
+void preorder(struct node *t) {
+    if (t == NULL) return;
+    count++;
+    printf("%c", t->data);
+    preorder(t->left);
+    preorder(t->right);
+}
+
+int postorder(struct node *t) {
+    if (t == NULL) return 0;
+    int l = postorder(t->left);
+    int r = postorder(t->right);
+    printf("%c", t->data);
+    return (l > r ? l : r) + 1;
+}
+
+int main(void) {
+    struct node e = {'E', NULL, NULL}, d = {'D', NULL, NULL};
+    struct node c = {'C', &e, NULL}, b = {'B', NULL, &d};
+    struct node a = {'A', &b, &c};
+
+    preorder(&a);
+    printf("\n");
+    int h = postorder(&a);
+    printf("\n%d %d\n", count, h);
+    return 0;
+}`,
+    },
+    answers: ['ABDCE\nDBECA\n5 3'],
+    hints: ['printf가 재귀 호출보다 앞에 있으면 전위, 뒤에 있으면 후위', '먼저 트리를 그린다. B는 오른쪽 자식만, C는 왼쪽 자식만 있다. postorder의 반환값은 더 깊은 쪽에 1을 더한 값이다.'],
+    explanation:
+      'A의 왼쪽은 B, 오른쪽은 C이고 D는 B의 오른쪽, E는 C의 왼쪽 자식이다. 전위 순회는 자신을 먼저 출력하므로 A, B, D, C, E이고, 후위 순회는 자식을 모두 마친 뒤 출력하므로 D, B, E, C, A이다. count는 방문한 노드 수 5이다. postorder는 NULL에서 0을 돌려주고 올라올 때마다 1을 더하므로 h는 트리의 높이 3이다.',
+    traceSteps: [
+      { line: 13, title: '루트 방문', state: 'A 방문, count = 1', vars: { count: '1' } },
+      { line: 13, title: '루트의 왼쪽 서브트리를 마친 시점', state: 'B, D 방문, count = 3', note: 'B의 왼쪽은 NULL이라 바로 돌아온다', vars: { count: '3' } },
+      { line: 13, title: '루트의 오른쪽 서브트리를 마친 시점', state: 'C, E 방문, count = 5', vars: { count: '5' } },
+      { line: 22, title: 'postorder(&b)의 두 재귀 호출이 끝난 시점', state: 'l = 0, r = 1', note: 'D를 출력한 뒤 B를 출력하고 2를 반환한다', vars: { l: '0', r: '1' } },
+      { line: 22, title: 'postorder(&c)의 두 재귀 호출이 끝난 시점', state: 'l = 1, r = 0', note: 'E를 출력한 뒤 C를 출력하고 2를 반환한다', vars: { l: '1', r: '0' } },
+      { line: 34, title: '반환값 저장', state: 'h = 2 + 1 = 3', vars: { h: '3' } },
+    ],
+    tags: ['이진 트리', '트리 순회', '재귀함수', '구조체', '포인터', '최신기출경향'],
+  },
+  {
+    ...common,
+    id: 'prog-c-13',
+    subcategory: 'c',
+    difficulty: 2,
+    title: '포인터 배열과 소수점 출력',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성)`,
+    code: {
+      language: 'c',
+      content: String.raw`#include <stdio.h>
+
+int main(void) {
+    int a = 7, b = 2, c = 10;
+    int *p[3] = {&a, &b, &c};
+    double avg;
+
+    *p[1] += 2;
+    avg = (*p[0] + b) / 3;
+    printf("%.2f\n", avg);
+    avg = (double)(*p[0] + *p[1]) / 3;
+    printf("%.2f\n", avg);
+    p[0] = p[2];
+    *p[0] -= 5;
+    printf("%d %d %.2f\n", a, c, (double)*p[2] / b);
+    return 0;
+}`,
+    },
+    answers: ['3.00\n3.67\n7 5 1.25'],
+    hints: ['정수끼리 나눈 뒤에 double에 넣으면 이미 늦다', '*p[1]은 p[1]이 가리키는 변수이다. p[0] = p[2]는 값이 아니라 주소를 복사하므로 그 뒤의 *p[0]은 a가 아니다.'],
+    explanation:
+      '*p[1] += 2로 b가 4가 된다. 첫 나눗셈은 int끼리의 11 / 3 = 3이고, 이 값이 double로 바뀌어 3.00이 출력된다. 두 번째는 나누기 전에 double로 바꾸므로 3.666...이 반올림되어 3.67이다. p[0] = p[2] 뒤에는 p[0]도 c를 가리키므로 c만 5로 줄고 a는 7 그대로이다. 마지막 값은 5 / 4.0 = 1.25이다.',
+    traceSteps: [
+      { line: 8, title: '포인터로 값 변경', state: 'p[1]은 b를 가리킴, b = 2 + 2 = 4', vars: { b: '4' } },
+      { line: 9, title: '첫 번째 나눗셈', state: 'avg = 11 / 3 = 3', note: '정수 나눗셈의 결과를 double에 저장한다', vars: { avg: '3' } },
+      { line: 11, title: '형변환 뒤 나눗셈', state: 'avg = 11.0 / 3 = 3.666...', note: '%.2f가 셋째 자리에서 반올림하여 3.67을 출력한다' },
+      { line: 14, title: '포인터를 바꾼 뒤 뺄셈', state: 'p[0]과 p[2]가 모두 c를 가리킴, c = 10 - 5 = 5, a = 7', vars: { a: '7', c: '5' } },
+      { line: 15, title: '마지막 출력', state: '5.0 / 4 = 1.25' },
+    ],
+    tags: ['포인터 배열', '포인터', '형변환', 'printf', '최신기출경향'],
+  },
 ]
 
 const javaQuestions: Question[] = [
@@ -993,6 +1094,105 @@ public class Main {
     ],
     tags: ['스레드', 'join()', '람다', '스트림'],
   },
+  {
+    ...common,
+    id: 'prog-java-12',
+    subcategory: 'java',
+    difficulty: 3,
+    title: '2차원 배열의 clone과 참조 공유',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성)`,
+    code: {
+      language: 'java',
+      content: String.raw`import java.util.Arrays;
+
+public class Main {
+    public static void main(String[] args) {
+        int[][] a = {{1, 2}, {3, 4}};
+        int[][] b = a;
+        int[][] c = a.clone();
+        int[][] d = new int[a.length][];
+        for (int i = 0; i < a.length; i++)
+            d[i] = a[i].clone();
+
+        b[0][0] = 10;
+        c[1][1] = 40;
+        c[0] = new int[]{7, 8};
+        d[1][0] = 30;
+        System.out.println(Arrays.toString(a[0]) + Arrays.toString(a[1]));
+        System.out.println(Arrays.toString(c[0]) + c[1][0]);
+        System.out.println(d[0][0] + d[1][0] + d[1][1]);
+        System.out.println((a == b) + " " + (a[1] == c[1]));
+    }
+}`,
+    },
+    answers: ['[10, 2][3, 40]\n[7, 8]3\n35\ntrue true'],
+    hints: ['2차원 배열의 clone은 바깥 배열만 복사한다', 'a, b, c가 가리키는 행을 화살표로 그린다. c[0]에 새 배열을 넣는 것은 행의 값을 바꾸는 것이 아니라 화살표를 옮기는 것이다.'],
+    explanation:
+      'b는 a와 같은 배열이다. c는 바깥 배열만 새로 만들고 행은 a와 함께 쓰므로 c[1][1] = 40이 a에도 보인다. 반면 c[0] = new int[]{7, 8}은 c의 0번 칸만 새 행으로 바꾸므로 a[0]은 그대로 [10, 2]이다. d는 행마다 clone했으므로 완전히 분리되어 1 + 30 + 4 = 35이다. a[1]과 c[1]은 같은 행을 가리켜 비교 결과가 true이다.',
+    traceSteps: [
+      { line: 10, title: '복사 완료', state: 'b는 a와 같은 배열, c는 행만 공유, d는 행까지 새로 만듦' },
+      { line: 12, title: 'b를 통한 변경', state: 'a[0][0] = 10, d[0][0] = 1', note: 'a, b, c의 0번 행은 아직 같은 배열이다', vars: { 'a[0][0]': '10', 'd[0][0]': '1' } },
+      { line: 13, title: 'c를 통한 변경', state: 'a[1][1] = 40, d[1][1] = 4', vars: { 'a[1][1]': '40', 'd[1][1]': '4' } },
+      { line: 14, title: 'c의 행 교체', state: 'c[0] = [7, 8], a[0] = [10, 2]', vars: { 'c[0]': '[7, 8]', 'a[0]': '[10, 2]' } },
+      { line: 15, title: 'd를 통한 변경', state: 'd[1][0] = 30, a[1][0] = 3', vars: { 'd[1][0]': '30', 'a[1][0]': '3' } },
+      { line: 18, title: '세 번째 출력', state: '1 + 30 + 4 = 35' },
+    ],
+    tags: ['얕은 복사', 'clone()', '2차원 배열', '참조 전달', '최신기출경향'],
+  },
+  {
+    ...common,
+    id: 'prog-java-13',
+    subcategory: 'java',
+    difficulty: 2,
+    title: 'enum의 생성자, values()와 switch',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성)`,
+    code: {
+      language: 'java',
+      content: String.raw`public class Main {
+    enum Level {
+        LOW(1), MID(3), HIGH(5);
+
+        private final int weight;
+
+        Level(int weight) {
+            this.weight = weight;
+        }
+
+        int score(int n) {
+            return weight * n + ordinal();
+        }
+    }
+
+    public static void main(String[] args) {
+        int sum = 0;
+        for (Level lv : Level.values()) {
+            sum += lv.score(2);
+        }
+        System.out.println(sum);
+
+        Level now = Level.valueOf("MID");
+        switch (now) {
+            case LOW: sum += 1; break;
+            case MID: sum *= 2; break;
+            default: sum = 0;
+        }
+        System.out.println(now + " " + now.compareTo(Level.HIGH) + " " + sum);
+    }
+}`,
+    },
+    answers: ['21\nMID -1 42'],
+    hints: ['ordinal()은 선언한 순서이며 0부터 시작한다', 'values()는 상수를 선언한 순서대로 담은 배열이다. compareTo는 두 상수의 ordinal을 뺀 값을 돌려준다.'],
+    explanation:
+      '상수마다 생성자가 한 번씩 실행되어 weight가 1, 3, 5로 정해진다. score(2)는 LOW 2 + 0 = 2, MID 6 + 1 = 7, HIGH 10 + 2 = 12이므로 합은 21이다. now는 MID이므로 switch에서 sum이 42가 된다. enum을 출력하면 상수 이름이 나오고, compareTo(HIGH)는 1 - 2 = -1이다.',
+    traceSteps: [
+      { line: 19, title: '1회전 (LOW)', state: 'sum = 0 + (1 * 2 + 0) = 2', vars: { sum: '2' } },
+      { line: 19, title: '2회전 (MID)', state: 'sum = 2 + (3 * 2 + 1) = 9', vars: { sum: '9' } },
+      { line: 19, title: '3회전 (HIGH)', state: 'sum = 9 + (5 * 2 + 2) = 21', vars: { sum: '21' } },
+      { line: 26, title: 'switch 실행', state: 'sum = 21 * 2 = 42', note: 'break가 있어 default로 내려가지 않는다', vars: { sum: '42' } },
+      { line: 29, title: '마지막 출력', state: 'MID, 1 - 2 = -1, 42' },
+    ],
+    tags: ['enum', '생성자', 'switch', '최신기출경향'],
+  },
 ]
 
 const pythonQuestions: Question[] = [
@@ -1412,6 +1612,85 @@ print(v.show())`,
       { line: 29, title: 'name() 재정의', state: '"V" + "A" = VA', note: 'VA:40 출력' },
     ],
     tags: ['상속', 'super', '오버라이딩'],
+  },
+  {
+    ...common,
+    id: 'prog-py-12',
+    subcategory: 'python',
+    difficulty: 3,
+    title: '중첩 리스트의 얕은 복사와 깊은 복사',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성)`,
+    code: {
+      language: 'python',
+      content: String.raw`import copy
+
+a = [[1, 2], [3, 4]]
+b = a[:]
+c = a.copy()
+d = copy.deepcopy(a)
+
+a[0][0] = 9
+b[1].append(5)
+c[0] = [7]
+d[1][1] = 0
+a.append([6])
+
+print(a)
+print(b)
+print(c, len(d))
+print(a[1] is c[1], a[1] is d[1])`,
+    },
+    answers: ['[[9, 2], [3, 4, 5], [6]]\n[[9, 2], [3, 4, 5]]\n[[7], [3, 4, 5]] 2\nTrue False'],
+    hints: ['[:]와 copy()는 바깥 리스트만 새로 만든다', '안쪽 리스트를 고치는 문장(a[0][0], append)과 바깥 리스트의 칸을 바꾸는 문장(c[0] = )을 구분한다. 앞의 것은 함께 보이고 뒤의 것은 보이지 않는다.'],
+    explanation:
+      'b와 c는 바깥 리스트만 새것이고 안쪽 리스트는 a와 함께 쓴다. 그래서 a[0][0] = 9는 b에도, b[1].append(5)는 a와 c에도 보인다. c[0] = [7]은 c의 칸만 바꾸고, a.append([6])은 a의 바깥 리스트만 늘린다. deepcopy로 만든 d는 안쪽까지 새것이라 길이가 2이고 a[1]과 다른 객체이다.',
+    traceSteps: [
+      { line: 6, title: '복사 완료', state: 'b, c는 안쪽 리스트를 a와 공유, d는 모두 새로 만듦' },
+      { line: 8, title: 'a의 안쪽 값 변경', state: 'a[0] = [9, 2], b[0] = [9, 2], d[0] = [1, 2]', vars: { 'b[0]': '[9, 2]', 'd[0]': '[1, 2]' } },
+      { line: 9, title: 'b의 안쪽 리스트에 추가', state: 'a[1] = [3, 4, 5], b[1]과 c[1]도 같은 리스트', vars: { 'a[1]': '[3, 4, 5]' } },
+      { line: 10, title: 'c의 칸 교체', state: 'c[0] = [7], a[0] = [9, 2]', vars: { 'c[0]': '[7]', 'a[0]': '[9, 2]' } },
+      { line: 11, title: 'd의 안쪽 값 변경', state: 'd[1] = [3, 0], a[1] = [3, 4, 5]', vars: { 'd[1]': '[3, 0]' } },
+      { line: 12, title: 'a에 행 추가', state: 'a의 길이 3, b의 길이 2', vars: { 'len(a)': '3', 'len(b)': '2' } },
+    ],
+    tags: ['얕은 복사', '깊은 복사', 'deepcopy', '2차원 리스트', '최신기출경향'],
+  },
+  {
+    ...common,
+    id: 'prog-py-13',
+    subcategory: 'python',
+    difficulty: 2,
+    title: 'enumerate와 items(), 튜플 언패킹',
+    prompt: `${PROMPT} (줄바꿈을 구분하여 작성)`,
+    code: {
+      language: 'python',
+      content: String.raw`stock = {"pen": 3, "cup": 0, "bag": 5}
+total = 0
+names = []
+
+for i, (name, qty) in enumerate(stock.items(), start=1):
+    if not qty:
+        continue
+    total += i * qty
+    names.append((qty, name))
+
+first, *rest = sorted(names, reverse=True)
+print(total)
+print(first, len(rest))
+qty, name = first
+print(f"{name}:{qty}", i)`,
+    },
+    answers: ["18\n(5, 'bag') 1\nbag:5 3"],
+    hints: ['start=1이면 번호가 1부터 시작한다', 'continue로 건너뛰어도 번호 i는 계속 늘어난다. 튜플은 첫 원소부터 비교하여 정렬하고, 출력하면 괄호와 따옴표가 함께 나온다.'],
+    explanation:
+      'items()는 (키, 값) 튜플을 넣은 순서대로 내주고 enumerate가 1부터 번호를 붙인다. cup은 수량이 0이라 건너뛰지만 번호 2는 사용되었으므로 total은 1 * 3 + 3 * 5 = 18이다. 튜플은 수량부터 비교하므로 내림차순의 첫 값은 수량이 5인 bag이고 나머지는 1개이다. 반복문이 끝나도 i에는 마지막 값 3이 남아 있다.',
+    traceSteps: [
+      { line: 8, title: '첫 번째 항목 (pen)', state: 'i = 1, qty = 3, total = 0 + 1 * 3 = 3', vars: { i: '1', total: '3' } },
+      { line: 7, title: '두 번째 항목 (cup)', state: 'i = 2, qty = 0, total = 3', note: '0은 거짓이므로 건너뛴다', vars: { i: '2', total: '3' } },
+      { line: 8, title: '세 번째 항목 (bag)', state: 'i = 3, qty = 5, total = 3 + 3 * 5 = 18', vars: { i: '3', total: '18' } },
+      { line: 11, title: '내림차순 정렬과 언패킹', state: "first = (5, 'bag'), rest = [(3, 'pen')]", vars: { first: "(5, 'bag')" } },
+      { line: 15, title: '마지막 출력', state: 'bag:5와 반복문에 남은 i = 3' },
+    ],
+    tags: ['enumerate', '딕셔너리', '언패킹', '튜플', '최신기출경향'],
   },
 ]
 

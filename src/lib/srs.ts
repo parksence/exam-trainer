@@ -21,6 +21,21 @@ export const BOX_INTERVALS_MS = [10 * MINUTE, DAY, 3 * DAY, 7 * DAY, 14 * DAY, 3
 export const EXAM_TOTAL = CATEGORIES.reduce((sum, c) => sum + c.examCount, 0)
 export const PASS_SCORE = 60
 
+export type ExamCounts = Record<CategoryId, number>
+
+/** 모의고사의 영역별 문항 수. 합은 모두 EXAM_TOTAL이다. */
+export const EXAM_PRESETS = {
+  standard: {
+    label: '표준',
+    counts: Object.fromEntries(CATEGORIES.map((c) => [c.id, c.examCount])) as ExamCounts,
+  },
+  trend: {
+    label: '최신 경향',
+    counts: { programming: 9, 'sql-db': 4, 'network-security': 3, 'sw-engineering': 4 } as ExamCounts,
+  },
+}
+export type ExamPreset = keyof typeof EXAM_PRESETS
+
 /**
  * 박스 간격에 따른 다음 복습 시각. 시험일이 남아 있으면 시험 전날 0시를 넘기지 않는다.
  * 시험이 코앞이어도 10분은 띄운다.
@@ -319,6 +334,8 @@ export interface MockExamOptions {
   rng?: Rng
   /** 최근 시험에 나온 문제 id. 최근 것부터 나열한다. 다른 문제가 모자랄 때만 오래된 것부터 다시 쓴다 */
   recentQuestionIds?: Iterable<string>
+  /** 영역별 문항 수. 넘기지 않으면 표준 비율(8:3:4:5)을 쓴다 */
+  counts?: ExamCounts
 }
 
 /** 직전 시험들에 나온 문제 id를 최근 시험부터 모은다. */
@@ -329,17 +346,18 @@ export function recentExamQuestionIds(exams: MockExamRecord[], count = 2): strin
     .flatMap((exam) => exam.answers.map((a) => a.questionId))
 }
 
-/** 실제 출제 비율(코드 8, SQL/DB 3, 네트워크/보안 4, SW공학 5)로 20문항을 뽑는다. */
+/** 영역별 문항 수에 맞춰 뽑는다. 기본은 코드 8, SQL/DB 3, 네트워크/보안 4, SW공학 5로 20문항이다. */
 export function generateMockExam(
   questions: Question[],
   options: Rng | MockExamOptions = {},
 ): Question[] {
-  const { rng = Math.random, recentQuestionIds = [] } =
+  const { rng = Math.random, recentQuestionIds = [], counts = EXAM_PRESETS.standard.counts }: MockExamOptions =
     typeof options === 'function' ? { rng: options } : options
   // 같은 문제가 여러 번 나왔으면 가장 최근 순번을 남긴다.
   const recency = new Map<string, number>()
   for (const id of recentQuestionIds) if (!recency.has(id)) recency.set(id, recency.size)
-  const picked = CATEGORIES.flatMap(({ id, label, examCount }) => {
+  const picked = CATEGORIES.flatMap(({ id, label }) => {
+    const examCount = counts[id]
     const pool = questions.filter((q) => q.category === id)
     if (pool.length < examCount) {
       throw new RangeError(`${label} 문제가 부족합니다. 필요 ${examCount}개, 현재 ${pool.length}개`)

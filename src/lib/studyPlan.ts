@@ -1,6 +1,8 @@
 import type { StudyPlan } from '../types/exam.ts'
 
 export const DEFAULT_PLAN: StudyPlan = { dailyLimit: 15 }
+/** 고용노동부 공고 제2026-518호의 기사 제1회 실기 필답시험일. 정보처리기사는 필답형이라 이날 치른다. */
+export const NEXT_EXAM = { label: '2027년 1회 실기', date: '2027-04-18' } as const
 export const DAILY_LIMITS = [5, 10, 15, 20, 0] as const
 
 /** YYYY-MM-DD를 현지 자정으로 읽는다. 없는 날짜(2월 30일 등)는 null. */

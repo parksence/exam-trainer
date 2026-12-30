@@ -6,7 +6,7 @@ import {
   parseSession,
   pruneSession,
 } from '../lib/mock.ts'
-import { generateMockExam } from '../lib/srs.ts'
+import { type ExamCounts, generateMockExam } from '../lib/srs.ts'
 import type { Question } from '../types/exam.ts'
 
 const SESSION_KEY = 'exam-trainer:mock-session'
@@ -65,13 +65,13 @@ export function useMockSession(
   }, [session, stored, questions, set])
 
   const start = useCallback(
-    (limitSec: number | null, pool: Question[], recentQuestionIds: string[]) => {
+    (limitSec: number | null, pool: Question[], recentQuestionIds: string[], counts?: ExamCounts) => {
       pending.current = null
       set({
         id: `exam-${crypto.randomUUID()}`,
         startedAt: new Date().toISOString(),
         limitSec,
-        questionIds: generateMockExam(pool, { recentQuestionIds }).map((q) => q.id),
+        questionIds: generateMockExam(pool, { recentQuestionIds, counts }).map((q) => q.id),
         answers: {},
         flags: [],
         current: 0,

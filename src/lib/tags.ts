@@ -1,11 +1,14 @@
 import type { Flashcard, ProgressMap, Question } from '../types/exam.ts'
 import { mastery } from './srs.ts'
 
+/** 최신 출제 경향 문제에 붙이는 분류용 태그. 개념이 아니므로 약점 분석에서는 뺀다. */
+export const TREND_TAG = '최신기출경향'
+
 const fold = (tag: string) => tag.normalize('NFKC').toLowerCase().replace(/[\s\-_/·]/g, '')
 
 /** 문제와 카드의 세부 태그를 묶는 대표 태그. 이름은 화면에도 그대로 보여 준다. */
 const TOPICS: Record<string, string[]> = {
-  포인터: ['배열 포인터', '이중 포인터'],
+  포인터: ['배열 포인터', '이중 포인터', '포인터 배열'],
   '동적 메모리': ['malloc', 'free'],
   문자열: ['널 문자'],
   오버라이딩: ['동적 바인딩', '필드 숨김'],
@@ -20,7 +23,7 @@ const TOPICS: Record<string, string[]> = {
   '집합 연산': ['UNION', 'UNION ALL'],
   '윈도 함수': ['RANK', 'DENSE_RANK', 'ROW_NUMBER'],
   DML: ['INSERT', 'UPDATE', 'DELETE'],
-  DDL: ['CREATE TABLE', '제약조건'],
+  DDL: ['CREATE TABLE', 'CREATE DOMAIN', '제약조건'],
   DCL: ['GRANT', 'REVOKE'],
   정규화: ['BCNF', '함수 종속'],
   트랜잭션: ['ACID', 'ROLLBACK', 'SAVEPOINT'],
@@ -30,13 +33,18 @@ const TOPICS: Record<string, string[]> = {
   IP: ['서브넷팅', 'CIDR', 'FLSM', 'VLSM'],
   TCP: ['혼잡 제어', 'Slow Start', '3-Way Handshake'],
   DoS: ['SYN Flooding', 'Smurfing', 'Land Attack', 'DDoS'],
-  암호화: ['RSA', 'ECC', '대칭키', '비대칭키'],
+  암호화: ['RSA', 'ECC', '대칭키', '비대칭키', '블록 암호'],
   커버리지: ['화이트박스 테스트', '화이트박스'],
   스케줄링: ['SJF', 'SRT', 'HRN', 'RR', 'Round Robin', '대기시간', '반환시간'],
   '가상 메모리': ['페이지 교체'],
   교착상태: ['Deadlock', '은행원 알고리즘'],
   RAID: ['스트라이핑', '미러링', '패리티'],
   형상관리: ['베이스라인'],
+  '객체 복사': ['얕은 복사', '깊은 복사', 'deepcopy', 'clone()'],
+  트리: ['이진 트리', '트리 순회'],
+  'OUTER JOIN': ['LEFT JOIN', 'RIGHT JOIN', '차집합'],
+  '파일 권한': ['chmod', 'umask'],
+  '공급망 보안': ['SBOM'],
 }
 
 const TOPIC_OF = new Map(
@@ -105,6 +113,7 @@ export function analyzeWeakTags(
   const groups = new Map<string, { label: string; questions: Set<Question> }>()
   for (const question of questions) {
     for (const raw of question.tags) {
+      if (raw === TREND_TAG) continue
       const tag = normalizeTag(raw)
       const group = groups.get(tag) ?? { label: LABEL_OF.get(tag) ?? raw, questions: new Set() }
       groups.set(tag, group)

@@ -185,6 +185,32 @@ export const networkSecurityQuestions: Question[] = [
   },
   {
     ...common,
+    id: 'net-09',
+    subcategory: 'security',
+    type: 'calculation',
+    difficulty: 2,
+    title: '유닉스 파일 권한의 8진수 계산',
+    prompt: `리눅스 파일 run.sh의 권한이 다음과 같을 때 ㉠~㉢을 세 자리 8진수로 차례로 쓰시오.
+
+- 권한: \`rwxr-x--x\`
+- ㉠: run.sh의 현재 권한
+- ㉡: \`chmod g+w,o-x run.sh\`를 실행한 뒤의 권한
+- ㉢: umask가 027일 때 새로 만든 일반 파일의 권한 (일반 파일의 기본값은 666)`,
+    answers: ['751, 770, 640'],
+    matchMode: 'normalized-text',
+    hints: ['r = 4, w = 2, x = 1', '소유자, 그룹, 기타의 세 글자씩 끊어 더한다. umask는 기본 권한에서 빼앗을 비트를 뜻한다.'],
+    explanation:
+      '권한은 소유자, 그룹, 기타 순서로 세 글자씩 끊어 읽는다. rwx는 4 + 2 + 1 = 7, r-x는 5, --x는 1이므로 751이다. g+w는 그룹에 쓰기를 더해 7로, o-x는 기타의 실행을 빼 0으로 만들어 770이다. umask 027은 그룹의 쓰기와 기타의 모든 권한을 막으므로 666에서 640이 된다. 기타는 6에서 7을 빼는 것이 아니라 비트를 지우는 것이므로 0이다.',
+    traceSteps: [
+      { title: '현재 권한', state: 'rwx = 4 + 2 + 1 = 7, r-x = 4 + 1 = 5, --x = 1', note: '751' },
+      { title: 'g+w', state: '그룹 r-x → rwx, 5 + 2 = 7' },
+      { title: 'o-x', state: '기타 --x → ---, 1 - 1 = 0', note: '770' },
+      { title: 'umask 적용', state: '소유자 rw- 유지, 그룹 rw- → r--, 기타 rw- → ---', note: '640' },
+    ],
+    tags: ['chmod', 'umask', '파일 권한', '접근통제', '최신기출경향'],
+  },
+  {
+    ...common,
     id: 'sec-01',
     subcategory: 'security',
     type: 'short-answer',
@@ -341,5 +367,73 @@ export const networkSecurityQuestions: Question[] = [
     explanation:
       'SSO(Single Sign-On)는 통합 인증 기술이다. EAI의 구축 유형은 직접 연결하는 Point-to-Point, 중앙 허브를 두는 Hub & Spoke, 미들웨어 버스로 잇는 Message Bus(ESB), 그룹 안은 허브, 그룹 사이는 버스를 쓰는 Hybrid의 네 가지이다. 형상관리는 식별, 통제, 감사, 기록(보고) 순서로 이루어지며 베이스라인은 변경 통제의 기준이 된다.',
     tags: ['SSO', 'EAI', '형상관리', '베이스라인'],
+  },
+  {
+    ...common,
+    id: 'sec-10',
+    subcategory: 'security',
+    type: 'short-answer',
+    difficulty: 2,
+    title: '실행 틈을 노리는 공격과 길목을 노리는 공격',
+    prompt: `다음 설명에 해당하는 공격을 ㉠, ㉡ 순서로 쓰시오.
+
+- ( ㉠ ): 관리자 권한으로 동작하는 프로그램이 임시 파일을 확인한 뒤 열기까지의 짧은 틈에, 공격자가 그 파일을 중요 파일을 가리키는 심볼릭 링크로 바꿔치기한다. 실행 순서에 따라 결과가 달라지는 점을 악용한다.
+- ( ㉡ ): 표적 조직의 구성원이 자주 방문하는 웹사이트를 미리 감염시켜 두고, 그들이 접속하면 악성 코드를 내려받게 한다.`,
+    answers: [
+      '레이스 컨디션, 워터링 홀',
+      '레이스 컨디션|레이스 콘디션|race condition|경쟁 조건|경쟁 상태|경합 조건|경쟁 상황, 워터링 홀|watering hole',
+    ],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['R___ C________, W_______ H___', '㉠은 두 프로세스가 앞서려고 다투는 모습, ㉡은 사자가 물웅덩이 옆에서 먹이를 기다리는 모습에서 온 이름이다.'],
+    explanation:
+      '레이스 컨디션은 검사 시점과 사용 시점의 차이(TOCTOU)를 노린다. 임시 파일 이름을 예측할 수 없게 만들고, 심볼릭 링크인지 확인하며, 검사와 사용을 하나의 동작으로 묶어 막는다. 워터링 홀은 표적이 믿고 찾는 사이트를 거치는 표적 공격으로, 메일로 직접 속이는 스피어 피싱과 구분한다.',
+    tags: ['레이스 컨디션', '심볼릭 링크', '워터링 홀', '최신기출경향'],
+  },
+  {
+    ...common,
+    id: 'sec-11',
+    subcategory: 'security',
+    type: 'short-answer',
+    difficulty: 2,
+    title: '공급망 보안 명세서와 침입 은닉 도구',
+    prompt: `다음 ㉠, ㉡에 들어갈 용어를 차례로 쓰시오.
+
+- ( ㉠ ): 소프트웨어를 이루는 오픈소스와 라이브러리의 이름, 버전, 공급자, 의존 관계를 적은 명세서. 취약점이 발견되었을 때 영향을 받는 제품을 빠르게 찾을 수 있어 공급망 보안의 기본 자료로 쓰인다. (영문 약어)
+- ( ㉡ ): 침입에 성공한 공격자가 관리자 권한을 유지하면서 자신의 프로세스, 파일, 접속 흔적을 숨기는 데 쓰는 프로그램 모음`,
+    answers: [
+      'SBOM, 루트킷',
+      'SBOM|software bill of materials|소프트웨어 자재 명세서|소프트웨어 명세서|소프트웨어 구성 명세서, 루트킷|루트 킷|rootkit|root kit',
+    ],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['S___, ㄹㅌㅋ', '㉠은 제조업의 부품 명세서(Bill of Materials)를 소프트웨어에 적용한 것이다. ㉡은 최고 관리자 계정의 이름과 도구 모음을 뜻하는 말을 합친 이름이다.'],
+    explanation:
+      'SBOM(Software Bill of Materials)은 소프트웨어의 구성 요소 목록이다. 널리 쓰는 라이브러리에 취약점이 생겨도 어떤 제품이 영향을 받는지 바로 확인할 수 있다. 루트킷은 시스템 명령이나 커널을 바꾸어 침입 사실을 숨긴다. 인증을 우회하는 출입구인 백도어, 정상 프로그램으로 위장하는 트로이 목마, 스스로 복제하는 웜과 구분한다.',
+    tags: ['SBOM', '공급망 보안', '루트킷', '최신기출경향'],
+  },
+  {
+    ...common,
+    id: 'sec-12',
+    subcategory: 'security',
+    type: 'short-answer',
+    difficulty: 2,
+    title: '블록 암호 알고리즘 구분',
+    prompt: `다음 설명에 해당하는 대칭키 블록 암호의 이름을 ㉠~㉣ 순서로 쓰시오. (영문)
+
+- ( ㉠ ): 라이(Lai)와 매시(Massey)가 설계했다. 64비트 블록과 128비트 키를 쓰며, 전자우편 보안 프로그램 PGP에 사용되었다.
+- ( ㉡ ): 미국 국가안보국(NSA)이 개발하여 클리퍼 칩에 넣은 알고리즘이다. 64비트 블록과 80비트 키를 쓰며, 주로 전화기의 음성을 암호화하는 데 쓰였다.
+- ( ㉢ ): DES를 대신하도록 미국 NIST가 공모하여 정한 표준이다. 128비트 블록과 128, 192, 256비트 키를 쓴다.
+- ( ㉣ ): 국내 학계, 연구기관, 정부가 함께 개발한 국가 표준이다. 128비트 블록과 128, 192, 256비트 키를 쓰며 경량 환경과 하드웨어 구현에 알맞다.`,
+    answers: [
+      'IDEA, Skipjack, AES, ARIA',
+      'IDEA|international data encryption algorithm, skipjack|스킵잭, AES|advanced encryption standard|rijndael|레인달, ARIA|아리아',
+    ],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['I___, S_______, A__, A___', '㉢과 ㉣은 블록과 키의 길이가 같으므로 만든 곳으로 구분한다. ㉣의 이름에는 학계(Academy), 연구기관(Research Institute), 정부(Agency)가 들어 있다.'],
+    explanation:
+      'IDEA는 64비트 블록에 128비트 키, Skipjack은 64비트 블록에 80비트 키를 쓴다. AES는 Rijndael이 채택된 미국 표준이고 ARIA는 국내 표준이며, 둘 다 SPN 계열의 구조이다. 국내 알고리즘인 SEED는 한국인터넷진흥원이 개발했고 128비트 블록과 128비트 키를 쓰는 페이스텔(Feistel) 구조라는 점이 ARIA와 다르다.',
+    tags: ['블록 암호', '대칭키', 'IDEA', 'Skipjack', 'AES', 'ARIA', '최신기출경향'],
   },
 ]

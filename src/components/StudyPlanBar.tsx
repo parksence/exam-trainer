@@ -1,7 +1,7 @@
 import { CalendarDays, ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import type { DailySession } from '../lib/srs.ts'
-import { DAILY_LIMITS, DEFAULT_PLAN, formatDday, toLocalDate } from '../lib/studyPlan.ts'
+import { DAILY_LIMITS, DEFAULT_PLAN, daysUntil, formatDday, NEXT_EXAM, toLocalDate } from '../lib/studyPlan.ts'
 import type { StudyPlan } from '../types/exam.ts'
 import { Button, CONTROL_SIZE, cx, FIELD_CLASS, ProgressBar, Segmented } from './ui.tsx'
 
@@ -12,6 +12,12 @@ const LIMIT_OPTIONS = DAILY_LIMITS.map((n) => ({
   value: String(n),
   label: n === 0 ? '무제한' : `${n}`,
 }))
+
+const EXAM_GUIDE = [
+  '필기는 4과목 80문항으로 바뀌지만 실기 정보처리실무의 출제기준은 그대로입니다.',
+  '실기는 필답형 2시간 30분이고 100점 만점에 60점 이상이면 합격입니다. 주요항목은 12개입니다.',
+  '2025~2026년 시험은 수험생 복원 기준으로 코드와 SQL이 절반 이상이었습니다.',
+]
 
 /** 시험일과 오늘 목표를 한 줄로 보여 주고, 누르면 그 자리에서 바꾼다. */
 export function StudyPlanBar({
@@ -24,6 +30,7 @@ export function StudyPlanBar({
   onChange: (plan: StudyPlan) => void
 }) {
   const [open, setOpen] = useState(false)
+  const showPreset = (daysUntil(NEXT_EXAM.date) ?? -1) >= 0
   return (
     <section aria-label="학습 계획" className="rounded-2xl border bg-surface shadow-card">
       <button
@@ -70,6 +77,21 @@ export function StudyPlanBar({
                 className={cx(FIELD_CLASS, CONTROL_SIZE, 'mt-1 font-normal')}
               />
             </label>
+            {showPreset && (
+              <>
+                <Button
+                  variant={plan.examDate === NEXT_EXAM.date ? 'primary' : 'secondary'}
+                  className="mt-2 w-full tabular-nums"
+                  aria-pressed={plan.examDate === NEXT_EXAM.date}
+                  onClick={() => onChange({ ...plan, examDate: NEXT_EXAM.date })}
+                >
+                  {NEXT_EXAM.label}({NEXT_EXAM.date})
+                </Button>
+                <p className="mt-1 text-xs text-muted">
+                  고용노동부 2027년도 검정시행계획 기준의 참고 일정입니다. 변동 여부는 큐넷 공고에서 확인하세요.
+                </p>
+              </>
+            )}
             {plan.examDate && (
               <Button
                 variant="ghost"
@@ -89,6 +111,17 @@ export function StudyPlanBar({
               onChange={(value) => onChange({ ...plan, dailyLimit: Number(value) })}
             />
           </div>
+          <details className="group rounded-xl bg-sunken px-3 md:col-span-2">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+              2027~2029년 실기 기준 요약
+              <ChevronDown size={16} aria-hidden className="ml-auto text-muted transition-transform group-open:rotate-180" />
+            </summary>
+            <ul className="list-disc space-y-1 pb-3 pl-5 text-sm text-sub">
+              {EXAM_GUIDE.map((text) => (
+                <li key={text}>{text}</li>
+              ))}
+            </ul>
+          </details>
           <p className="text-xs text-muted md:col-span-2">
             시험일을 정하면 앞으로 푸는 문제의 다음 복습이 시험 전날을 넘기지 않게 잡힙니다.
           </p>

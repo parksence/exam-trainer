@@ -32,7 +32,7 @@ const attempts = (results: Record<string, AttemptResult>): ProgressMap =>
 describe('문제 은행 구성', () => {
   it('영역별 문제 수와 자료 수를 갖춘다', () => {
     const counts = CATEGORIES.map((c) => QUESTIONS.filter((q) => q.category === c.id).length)
-    expect(counts).toEqual([33, 20, 16, 18])
+    expect(counts).toEqual([39, 25, 20, 21])
     expect(QUESTIONS.filter((q) => q.type === 'essay')).toHaveLength(6)
     expect(FLASHCARDS.length).toBeGreaterThanOrEqual(56)
   })

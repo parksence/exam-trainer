@@ -14,7 +14,7 @@ import type { ExamStore } from '../hooks/useExamStore.ts'
 import type { MockSessionStore } from '../hooks/useMockSession.ts'
 import { formatClock, formatDateTime, formatDuration } from '../lib/format.ts'
 import { deadlineOf, elapsedTick, isAnswered, type MockSession } from '../lib/mock.ts'
-import { EXAM_TOTAL, PASS_SCORE, recentExamQuestionIds } from '../lib/srs.ts'
+import { EXAM_PRESETS, EXAM_TOTAL, type ExamPreset, PASS_SCORE, recentExamQuestionIds } from '../lib/srs.ts'
 import type { MockExamRecord } from '../types/exam.ts'
 import { MockHistory } from './DashboardView.tsx'
 
@@ -55,6 +55,16 @@ const LIMITS = [
   { value: 'none', label: '제한 없음' },
 ] as const
 
+const PRESET_OPTIONS = (Object.keys(EXAM_PRESETS) as ExamPreset[]).map((value) => ({
+  value,
+  label: `${EXAM_PRESETS[value].label} (${CATEGORIES.map((c) => EXAM_PRESETS[value].counts[c.id]).join(':')})`,
+}))
+
+const PRESET_NOTES: Record<ExamPreset, string> = {
+  standard: '네 영역을 고르게 점검하는 기본 비중입니다.',
+  trend: '2025~2026년 경향에 맞춰 코드와 SQL·데이터베이스를 13문항(65%)으로 늘렸습니다.',
+}
+
 function ExamStart({
   store,
   onStart,
@@ -65,6 +75,8 @@ function ExamStart({
   onSelectRecord: (id: string) => void
 }) {
   const [limit, setLimit] = useState<(typeof LIMITS)[number]['value']>('150')
+  const [preset, setPreset] = useState<ExamPreset>('standard')
+  const { counts } = EXAM_PRESETS[preset]
   const [includeCustom, setIncludeCustom] = useState(false)
   const customCount = store.state.customQuestions.length
   const records = [...store.state.mockExams].reverse()
@@ -73,16 +85,24 @@ function ExamStart({
       <Panel>
         <h1 className="text-lg font-bold">20문항 실전 모의고사</h1>
         <p className="mt-1 text-sm text-sub">
-          실제 출제 비율로 {EXAM_TOTAL}문항을 뽑습니다. 문항당 5점이고 {PASS_SCORE}점 이상이면
+          고른 출제 비중으로 {EXAM_TOTAL}문항을 뽑습니다. 문항당 5점이고 {PASS_SCORE}점 이상이면
           합격입니다.
         </p>
+        <Segmented
+          label="출제 비중"
+          className="mt-3 sm:max-w-sm"
+          options={PRESET_OPTIONS}
+          value={preset}
+          onChange={setPreset}
+        />
+        <p className="mt-1.5 text-xs text-muted">{PRESET_NOTES[preset]}</p>
         <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
           {CATEGORIES.map((c) => (
             <li key={c.id} className="flex items-center gap-2.5 rounded-xl bg-sunken px-2.5 py-2 text-sm">
               <CategoryIcon id={c.id} small />
               <span className="min-w-0">
                 <span className="block text-xs text-muted">{c.label}</span>
-                <span className="font-bold tabular-nums">{c.examCount}문항</span>
+                <span className="font-bold tabular-nums">{counts[c.id]}문항</span>
               </span>
             </li>
           ))}
@@ -97,6 +117,7 @@ function ExamStart({
                 limit === 'none' ? null : Number(limit) * 60,
                 includeCustom ? store.questions : store.questions.filter((q) => q.source === 'builtin'),
                 recentExamQuestionIds(store.state.mockExams),
+                counts,
               )
             }
           >

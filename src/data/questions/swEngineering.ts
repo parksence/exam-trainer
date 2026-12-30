@@ -420,4 +420,75 @@ if (a > 0 AND b > 0) then x = 1
       '결합도가 낮으면 한 모듈을 고쳐도 다른 모듈에 미치는 파급이 작고, 응집도가 높으면 모듈의 역할이 분명해 이해하고 재사용하기 쉽다. 결합도는 자료, 스탬프, 제어, 외부, 공통, 내용 순서로 높아지고, 응집도는 기능적, 순차적, 교환적, 절차적, 시간적, 논리적, 우연적 순서로 낮아진다.',
     tags: ['결합도', '응집도', '모듈화'],
   },
+  {
+    ...common,
+    id: 'sw-19',
+    subcategory: 'os-algo',
+    type: 'calculation',
+    difficulty: 2,
+    title: '이진 트리의 세 가지 순회',
+    prompt: `루트가 A인 이진 트리의 자식 관계가 다음과 같다. 전위(Preorder), 중위(Inorder), 후위(Postorder) 순회의 방문 순서를 쉼표로 구분하여 차례로 쓰시오. (예: ABC, BAC, BCA)
+
+| 노드 | 왼쪽 자식 | 오른쪽 자식 |
+|------|-----------|-------------|
+| A    | B         | C           |
+| B    | D         | E           |
+| C    | 없음      | F           |
+| E    | G         | 없음        |`,
+    answers: ['ABDEGCF, DBGEACF, DGEBFCA'],
+    matchMode: 'normalized-text',
+    hints: ['이름은 루트를 방문하는 시점을 뜻한다', '왼쪽은 언제나 오른쪽보다 먼저이다. 서브트리를 하나의 묶음으로 보고 묶음 안에서도 같은 규칙을 적용한다.'],
+    explanation:
+      '전위는 루트, 왼쪽, 오른쪽 순서이므로 A 다음에 B의 서브트리(B, D, E, G)와 C의 서브트리(C, F)가 온다. 중위는 왼쪽, 루트, 오른쪽이다. E의 서브트리는 G, E 순서이고, C는 왼쪽 자식이 없어 바로 C, F가 된다. 후위는 왼쪽, 오른쪽, 루트이므로 루트 A가 마지막이다. 전위의 첫 글자와 후위의 마지막 글자가 루트인지 보면 검산할 수 있다.',
+    traceSteps: [
+      { title: '트리 그리기', state: 'A(B(D, E(G, 없음)), C(없음, F))', note: '괄호 안은 (왼쪽, 오른쪽)' },
+      { title: '전위', state: 'A → [B D E G] → [C F]', note: 'ABDEGCF' },
+      { title: '중위', state: '[D B G E] → A → [C F]', note: 'DBGEACF' },
+      { title: '후위', state: '[D G E B] → [F C] → A', note: 'DGEBFCA' },
+    ],
+    tags: ['이진 트리', '트리 순회', '최신기출경향'],
+  },
+  {
+    ...common,
+    id: 'sw-20',
+    subcategory: 'sw-design',
+    type: 'short-answer',
+    difficulty: 2,
+    title: 'UML 패키지 다이어그램의 의존 관계',
+    prompt: `UML 패키지 다이어그램에서 점선 화살표에 붙이는 스테레오타입을 ㉠~㉢ 순서로 쓰시오. (영문)
+
+- ( ㉠ ): 다른 패키지의 공개 요소를 자기 이름공간에 공개(public)로 추가한다. 자신을 가져다 쓰는 제3의 패키지에서도 그 요소가 보인다.
+- ( ㉡ ): 다른 패키지의 공개 요소를 비공개(private)로 추가한다. 자기 안에서만 쓰고 밖으로 다시 드러내지 않는다.
+- ( ㉢ ): 다른 패키지의 내용을 자기 내용에 결합한다. 이름이 같은 요소는 하나로 합쳐 확장한다.`,
+    answers: ['import, access, merge', 'import|임포트, access|액세스|엑세스, merge|머지'],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['i_____, a_____, m____', '㉠과 ㉡은 가져온 요소의 가시성이 다르다. ㉢은 형상관리에서 두 브랜치를 합칠 때도 쓰는 말이다.'],
+    explanation:
+      '«import»와 «access»는 모두 다른 패키지의 요소를 이름만으로 쓰게 한다. «import»는 공개로 들여와 다시 전달되고, «access»는 비공개로 들여와 전달되지 않는다. «merge»는 두 패키지의 내용을 합쳐 같은 이름의 요소를 확장한다. 패키지 다이어그램은 패키지 사이의 의존 관계를 나타내는 구조 다이어그램이며, 화살표는 의존하는 쪽에서 대상 쪽으로 그린다.',
+    tags: ['UML', '패키지 다이어그램', '최신기출경향'],
+  },
+  {
+    ...common,
+    id: 'sw-21',
+    subcategory: 'design-pattern',
+    type: 'short-answer',
+    difficulty: 2,
+    title: 'GoF 생성 패턴 구분',
+    prompt: `다음 상황에 알맞은 GoF 생성 패턴을 ㉠~㉢ 순서로 쓰시오. (영문)
+
+- ( ㉠ ): 문서 편집기의 상위 클래스는 문서를 여는 순서만 정하고, 어떤 문서 객체를 만들지는 하위 클래스가 메서드를 재정의하여 결정한다.
+- ( ㉡ ): 선택 항목이 많은 주문 객체를 단계별로 조립한다. 같은 조립 절차로 서로 다른 표현의 결과를 만들 수 있다.
+- ( ㉢ ): 화면 테마를 바꾸면 버튼, 메뉴, 창이 한 벌로 함께 바뀐다. 구체적인 클래스를 지정하지 않고 서로 관련된 객체들의 묶음을 만든다.`,
+    answers: [
+      'Factory Method, Builder, Abstract Factory',
+      'factory method|팩토리 메서드|팩토리 메소드|팩터리 메서드|팩터리 메소드, builder|빌더, abstract factory|추상 팩토리|추상 팩터리|앱스트랙트 팩토리|앱스트랙트 팩터리',
+    ],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['F______ M_____, B______, A_______ F______', '㉠은 상속으로 제품 하나의 생성을 맡기고, ㉢은 제품군 전체를 만든다. ㉡은 생성 과정과 표현을 분리한다.'],
+    explanation:
+      'Factory Method는 객체 생성을 하위 클래스의 메서드에 맡기고, Abstract Factory는 관련된 객체들의 묶음(제품군)을 만드는 인터페이스를 제공한다. Builder는 복잡한 객체의 생성 과정과 표현을 분리하여 단계별로 조립한다. 나머지 생성 패턴은 원본을 복제하는 Prototype과 인스턴스를 하나만 두는 Singleton이다.',
+    tags: ['디자인 패턴', '생성 패턴', 'Factory Method', 'Builder', 'Abstract Factory', '최신기출경향'],
+  },
 ]

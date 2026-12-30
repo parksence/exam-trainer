@@ -10,6 +10,7 @@ import { FLASHCARDS } from '../src/data/flashcards.ts'
 import { CATEGORIES, QUESTIONS } from '../src/data/questions/index.ts'
 import { evaluateRubric, gradeAnswer, parseKeywordGroups } from '../src/lib/grading.ts'
 import { SUBCATEGORIES_BY_CATEGORY, validateQuestion } from '../src/lib/storage.ts'
+import { TREND_TAG } from '../src/lib/tags.ts'
 import { varSteps } from '../src/lib/trace.ts'
 import { computeCalculations, runSql, SQL_FIXTURES, SQL_WRITING_CHECKS } from './reference-answers.mjs'
 
@@ -18,7 +19,7 @@ const fail = (where, message) => errors.push(`${where}: ${message}`)
 
 // ---------- 1. 코드 문제 실행 ----------
 
-const MIN_CODE = { c: 8, java: 8, python: 8 }
+const MIN_CODE = { c: 13, java: 13, python: 13 }
 /** 변수 값을 직접 채우며 추적할 수 있는 문제의 언어별 최소 개수 */
 const MIN_TRACED = 4
 
@@ -159,13 +160,15 @@ for (const q of calculationQuestions) {
 // ---------- 3. 스키마와 글쓰기 규칙 ----------
 
 const MIN_PER_CATEGORY = {
-  programming: 33,
-  'sql-db': 20,
-  'network-security': 16,
-  'sw-engineering': 18,
+  programming: 39,
+  'sql-db': 25,
+  'network-security': 20,
+  'sw-engineering': 21,
 }
 const MIN_ESSAYS = 6
-const MIN_FLASHCARDS = 56
+const MIN_FLASHCARDS = 76
+/** 최신기출경향 태그가 붙은 문제의 최소 개수 */
+const MIN_TREND = 18
 const REQUIRED_SHEETS = [
   'sheet-coupling-cohesion',
   'sheet-normalization',
@@ -174,6 +177,7 @@ const REQUIRED_SHEETS = [
   'sheet-network',
   'sheet-security',
   'sheet-os',
+  'sheet-2027-trend',
 ]
 
 function checkUnique(items, label) {
@@ -207,6 +211,9 @@ for (const c of CATEGORIES) {
     fail(c.id, '카테고리 메타데이터와 저장소 검증 목록의 subcategory가 다릅니다')
   }
 }
+
+const trendCount = QUESTIONS.filter((q) => q.tags.includes(TREND_TAG)).length
+if (trendCount < MIN_TREND) fail(TREND_TAG, `${trendCount}개 (최소 ${MIN_TREND}개)`)
 
 const essays = QUESTIONS.filter((q) => q.type === 'essay')
 if (essays.length < MIN_ESSAYS) fail('약술형', `${essays.length}개 (최소 ${MIN_ESSAYS}개)`)
@@ -277,6 +284,9 @@ for (const sheet of CHEATSHEETS) {
   if (sheet.sections.length === 0 || sheet.pitfalls.length === 0) fail(sheet.id, '내용이 비어 있습니다')
   for (const section of sheet.sections) {
     if (!section.items?.length && !section.table?.rows.length) fail(sheet.id, `"${section.heading}"이 비어 있습니다`)
+    // 핵심 가리기는 첫 열의 이름으로 칸을 구분한다.
+    const names = (section.table?.rows ?? []).map((row) => row[0])
+    if (new Set(names).size !== names.length) fail(sheet.id, `"${section.heading}" 표의 첫 열에 같은 값이 있습니다`)
     for (const row of section.table?.rows ?? []) {
       if (row.length !== section.table.headers.length) fail(sheet.id, `"${section.heading}" 표의 열 수가 다릅니다`)
     }
@@ -291,7 +301,7 @@ console.log(
     ` (합계 ${passed.c + passed.java + passed.python}/${codeQuestions.length})`,
 )
 console.log(`SQL 실행: ${sqlPassed}/${sqlQuestions.length}, SQL 작성: ${writingPassed}/${writingChecks.length}, 계산 재검증: ${calculationPassed}/${calculationQuestions.length}`)
-console.log(`스키마 검사: 문제 ${QUESTIONS.length}개(약술형 ${essays.length}개), 플래시카드 ${FLASHCARDS.length}장, 치트시트 ${CHEATSHEETS.length}개`)
+console.log(`스키마 검사: 문제 ${QUESTIONS.length}개(약술형 ${essays.length}개, 최신 경향 ${trendCount}개), 플래시카드 ${FLASHCARDS.length}장, 치트시트 ${CHEATSHEETS.length}개`)
 if (errors.length > 0) {
   console.error(`\n오류 ${errors.length}건\n${errors.map((e) => `- ${e}`).join('\n')}`)
   process.exitCode = 1

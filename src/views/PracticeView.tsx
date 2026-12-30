@@ -1,4 +1,4 @@
-import { Bookmark, Check, ChevronLeft, ChevronRight, Footprints, Lightbulb, RefreshCw, Undo2, X } from 'lucide-react'
+import { Bookmark, Check, ChevronLeft, ChevronRight, Footprints, Lightbulb, RefreshCw, TrendingUp, Undo2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AnswerCompare, AnswerInput, Explanation, QuestionBadges, QuestionSplit } from '../components/question.tsx'
 import type { LineMark } from '../components/CodeBlock.tsx'
@@ -17,13 +17,14 @@ import {
   type SegmentOption,
   Select,
 } from '../components/ui.tsx'
-import { CATEGORIES, CATEGORY_BY_ID, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
+import { CATEGORIES, CATEGORY_BY_ID, QUESTIONS, SUBCATEGORY_LABELS } from '../data/questions/index.ts'
 import type { ExamStore } from '../hooks/useExamStore.ts'
 import { isShortcut } from '../lib/gestures.ts'
 import { gradeAnswer, type GradeResult } from '../lib/grading.ts'
 import { buildPracticeList, type PracticeFilters, type PracticeMode } from '../lib/practice.ts'
 import { loadPracticeSession, saveDraft, savePosition } from '../lib/practiceSession.ts'
 import { buildDailySession } from '../lib/srs.ts'
+import { hasTag, TREND_TAG } from '../lib/tags.ts'
 import { varSteps } from '../lib/trace.ts'
 import type { Question, QuestionProgress } from '../types/exam.ts'
 
@@ -50,6 +51,8 @@ const isDaily = (f: PracticeFilters) =>
   f.subcategory === 'all' &&
   f.difficulty === 0 &&
   f.tag === undefined
+
+const TREND_COUNT = QUESTIONS.filter((q) => hasTag(q, TREND_TAG)).length
 
 type Outcome = 'correct' | 'wrong' | 'self-correct'
 
@@ -93,6 +96,7 @@ export function PracticeView({
   const question = list[index]
   const finished = list.length > 0 && index >= list.length
 
+  const trendOnly = filters.tag === TREND_TAG
   const goalReached = isDaily(filters) && !beyondGoal && daily.completed
 
   const rebuild = (next: PracticeFilters, beyond = false) => {
@@ -209,7 +213,22 @@ export function PracticeView({
             </option>
           ))}
         </Select>
-        {filters.tag !== undefined && (
+        <Button
+          variant={trendOnly ? 'primary' : 'secondary'}
+          aria-pressed={trendOnly}
+          className="col-span-2"
+          onClick={() =>
+            rebuild(
+              trendOnly
+                ? { ...filters, tag: undefined }
+                : { mode: 'all', category: 'all', subcategory: 'all', difficulty: 0, tag: TREND_TAG },
+            )
+          }
+        >
+          <TrendingUp size={16} aria-hidden />
+          최신 경향만 ({TREND_COUNT})
+        </Button>
+        {filters.tag !== undefined && !trendOnly && (
           <button
             type="button"
             aria-label={`개념 필터 ${filters.tag} 해제`}

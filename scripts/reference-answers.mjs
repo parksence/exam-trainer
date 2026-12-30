@@ -37,6 +37,23 @@ export const SQL_FIXTURES = {
     setup: `CREATE TABLE EMP(NAME TEXT, SAL INTEGER);
       INSERT INTO EMP VALUES ('A',500),('B',700),('C',500),('D',300),('E',700);`,
   },
+  'sql-13': {
+    setup: `CREATE TABLE STUDENT(SID INTEGER, NAME TEXT);
+      INSERT INTO STUDENT VALUES (1,'KIM'),(2,'LEE'),(3,'PARK'),(4,'CHOI');
+      CREATE TABLE ENROLL(SID INTEGER, COURSE TEXT, GRADE TEXT);
+      INSERT INTO ENROLL VALUES (1,'DB','A'),(1,'OS','B'),(3,'OS',NULL);`,
+  },
+  'sql-14': {
+    setup: `CREATE TABLE EMP(ENAME TEXT, DNO INTEGER);
+      INSERT INTO EMP VALUES ('HAN',10),('HONG',20),('SHIN',20),('KANG',NULL);
+      CREATE TABLE DEPT(DNO INTEGER, DNAME TEXT);
+      INSERT INTO DEPT VALUES (10,'SALES'),(20,'DEV'),(30,'DESIGN');`,
+  },
+  'sql-15': {
+    setup: `CREATE TABLE EMP(NAME TEXT, DEPT TEXT, SAL INTEGER);
+      INSERT INTO EMP VALUES ('A','HR',300),('B','HR',500),('C','HR',700),('D','IT',400),('E','IT',900),('F','IT',500),
+        ('G','PR',600),('H','QA',200),('I','QA',400);`,
+  },
 }
 
 /** SQL 작성형: 허용 정답을 모두 실행해 지문의 요구대로 동작하는지 확인한다. 문제가 있으면 오류 문자열을 돌려준다. */
@@ -219,6 +236,37 @@ function divide(pairs, divisor) {
   return keys.filter((k) => divisor.every((d) => pairs.some(([key, v]) => key === k && v === d))).join(', ')
 }
 
+/** rwxr-x--x 같은 9글자 권한을 비트 9개짜리 수로 바꾼다. */
+const modeBits = (text) => [...text].reduce((bits, c) => bits * 2 + (c === '-' ? 0 : 1), 0)
+const octal = (bits) => bits.toString(8).padStart(3, '0')
+
+function filePermissions(text, umask) {
+  const bits = modeBits(text)
+  const changed = (bits | 0o020) & ~0o001
+  return [bits, changed, 0o666 & ~umask].map(octal).join(', ')
+}
+
+/** 스택을 쓰는 반복문으로 세 가지 순회를 구한다. 트리는 노드별 [왼쪽, 오른쪽]이다. */
+function traversals(tree, root) {
+  const visit = (order) => {
+    const stack = [{ node: root, open: true }]
+    let out = ''
+    while (stack.length > 0) {
+      const { node, open } = stack.pop()
+      if (!node) continue
+      if (!open) {
+        out += node
+        continue
+      }
+      const [left, right] = tree[node] ?? []
+      const parts = { L: { node: left, open: true }, N: { node, open: false }, R: { node: right, open: true } }
+      stack.push(...[...order].reverse().map((part) => parts[part]))
+    }
+    return out
+  }
+  return ['NLR', 'LNR', 'LRN'].map(visit).join(', ')
+}
+
 export function computeCalculations() {
   const references = [1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5]
   const processes = [[0, 8], [1, 4], [2, 9], [3, 5]]
@@ -231,6 +279,8 @@ export function computeCalculations() {
     'net-02': flsmHost('200.1.1.0', 24, 8, 3, 4),
     'net-04': [100, 300].map((seq) => seq + 1).join(', '),
     'net-05': congestion(8, 5),
+    'net-09': filePermissions('rwxr-x--x', 0o027),
+    'sw-19': traversals({ A: ['B', 'C'], B: ['D', 'E'], C: [null, 'F'], E: ['G', null] }, 'A'),
     'sw-05': String(11 - 9 + 2),
     'sw-09': ['FIFO', 'LRU'].map((a) => pageFaults(references, 3, a)).join(', '),
     'sw-13': hrn({ P1: [0, 5], P2: [1, 7], P3: [2, 3], P4: [4, 2] }),

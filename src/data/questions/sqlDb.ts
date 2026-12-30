@@ -401,6 +401,172 @@ SELECT ID, BAL FROM ACCT ORDER BY ID;`,
   },
   {
     ...common,
+    id: 'sql-13',
+    subcategory: 'sql',
+    type: 'sql-output',
+    difficulty: 3,
+    title: 'LEFT OUTER JOIN과 IS NULL로 구하는 차집합',
+    prompt: `다음 두 테이블에 SQL문 2개를 차례로 실행한 결과를 이어서 쓰시오. ${OUTPUT_RULE}
+
+[STUDENT]
+| SID | NAME |
+|-----|------|
+| 1   | KIM  |
+| 2   | LEE  |
+| 3   | PARK |
+| 4   | CHOI |
+
+[ENROLL]
+| SID | COURSE | GRADE |
+|-----|--------|-------|
+| 1   | DB     | A     |
+| 1   | OS     | B     |
+| 3   | OS     | NULL  |`,
+    code: {
+      language: 'sql',
+      content: `SELECT S.NAME
+  FROM STUDENT S LEFT OUTER JOIN ENROLL E
+    ON S.SID = E.SID
+ WHERE E.SID IS NULL
+ ORDER BY S.NAME DESC;
+
+SELECT COUNT(*)
+  FROM STUDENT S LEFT OUTER JOIN ENROLL E
+    ON S.SID = E.SID AND E.COURSE = 'DB'
+ WHERE E.SID IS NULL;`,
+    },
+    answers: ['LEE\nCHOI\n3'],
+    matchMode: 'exact-multiline',
+    hints: ['짝이 없는 왼쪽 행만 남기는 방법', '두 번째 문장의 COURSE 조건은 ON에 있으므로 학생을 걸러 내지 않는다. DB를 듣지 않는 학생은 짝이 없는 행으로 남는다.'],
+    explanation:
+      '왼쪽 외부 조인에서 짝이 없는 행은 오른쪽 열이 모두 NULL이다. 첫 문장은 수강 기록이 전혀 없는 LEE와 CHOI를 이름 내림차순으로 출력한다. PARK는 GRADE가 NULL이지만 E.SID는 3이므로 짝이 있는 행이다. 두 번째 문장은 DB 수강 기록과만 짝을 지으므로 KIM을 뺀 3명이 남는다. NOT EXISTS로도 같은 결과를 얻을 수 있다.',
+    traceSteps: [
+      { line: 3, title: '첫 번째 조인', state: 'KIM-DB, KIM-OS, LEE-NULL, PARK-OS, CHOI-NULL' },
+      { line: 4, title: '짝이 없는 행만 선택', state: 'LEE, CHOI', note: 'PARK는 E.SID가 3이므로 빠진다' },
+      { line: 5, title: '이름 내림차순', state: 'LEE → CHOI' },
+      { line: 9, title: '두 번째 조인', state: 'KIM-DB, LEE-NULL, PARK-NULL, CHOI-NULL', note: 'ON의 조건은 짝을 정할 뿐 왼쪽 행을 없애지 않는다' },
+      { line: 10, title: '짝이 없는 행의 수', state: 'COUNT = 3' },
+    ],
+    tags: ['OUTER JOIN', 'LEFT JOIN', '차집합', 'NULL', '최신기출경향'],
+  },
+  {
+    ...common,
+    id: 'sql-14',
+    subcategory: 'sql',
+    type: 'sql-output',
+    difficulty: 2,
+    title: 'RIGHT OUTER JOIN과 LIKE 조건',
+    prompt: `다음 두 테이블에 SQL문을 실행한 결과를 쓰시오. ${OUTPUT_RULE}
+
+[EMP]
+| ENAME | DNO  |
+|-------|------|
+| HAN   | 10   |
+| HONG  | 20   |
+| SHIN  | 20   |
+| KANG  | NULL |
+
+[DEPT]
+| DNO | DNAME  |
+|-----|--------|
+| 10  | SALES  |
+| 20  | DEV    |
+| 30  | DESIGN |`,
+    code: {
+      language: 'sql',
+      content: `SELECT D.DNAME, E.ENAME
+  FROM EMP E RIGHT OUTER JOIN DEPT D
+    ON E.DNO = D.DNO AND E.ENAME LIKE 'H%'
+ WHERE D.DNAME LIKE '_E%'
+ ORDER BY D.DNAME DESC;`,
+    },
+    answers: ['DEV HONG\nDESIGN NULL'],
+    matchMode: 'exact-multiline',
+    hints: ['RIGHT는 JOIN의 오른쪽에 쓴 테이블을 모두 남긴다', "'_E%'는 두 번째 글자가 E인 값이다. 짝이 없는 부서의 사원 이름은 NULL로 채운다."],
+    explanation:
+      "RIGHT OUTER JOIN은 오른쪽의 DEPT를 모두 남긴다. ON에서 이름이 H로 시작하는 사원만 짝이 되므로 DEV에는 HONG만 붙고 SHIN은 빠진다. DESIGN은 사원이 없어 NULL이 된다. WHERE의 '_E%'는 두 번째 글자가 E인 DEV와 DESIGN만 통과시키고 SALES를 뺀다. 부서가 없는 KANG은 보존되지 않는 왼쪽 테이블의 행이라 나오지 않는다.",
+    traceSteps: [
+      { line: 3, title: '조인', state: 'SALES-HAN, DEV-HONG, DESIGN-NULL', note: 'SHIN은 LIKE 조건, KANG은 DNO가 맞지 않아 빠진다' },
+      { line: 4, title: '부서 이름 조건', state: 'DEV-HONG, DESIGN-NULL', note: 'SALES의 두 번째 글자는 A이다' },
+      { line: 5, title: '내림차순 정렬', state: 'DEV → DESIGN', note: 'DE까지 같고 V가 S보다 뒤이다' },
+    ],
+    tags: ['OUTER JOIN', 'RIGHT JOIN', 'LIKE', 'NULL', '최신기출경향'],
+  },
+  {
+    ...common,
+    id: 'sql-15',
+    subcategory: 'sql',
+    type: 'sql-output',
+    difficulty: 3,
+    title: '부서 평균과 비교하는 상관 서브쿼리',
+    prompt: `다음 EMP 테이블에 SQL문을 실행한 결과를 쓰시오. ${OUTPUT_RULE}
+
+[EMP]
+| NAME | DEPT | SAL |
+|------|------|-----|
+| A    | HR   | 300 |
+| B    | HR   | 500 |
+| C    | HR   | 700 |
+| D    | IT   | 400 |
+| E    | IT   | 900 |
+| F    | IT   | 500 |
+| G    | PR   | 600 |
+| H    | QA   | 200 |
+| I    | QA   | 400 |`,
+    code: {
+      language: 'sql',
+      content: `SELECT E.NAME, E.SAL
+  FROM EMP E
+ WHERE E.SAL > (SELECT AVG(X.SAL)
+                  FROM EMP X
+                 WHERE X.DEPT = E.DEPT)
+ ORDER BY E.SAL DESC;`,
+    },
+    answers: ['E 900\nC 700\nI 400'],
+    matchMode: 'exact-multiline',
+    hints: ['서브쿼리가 바깥 행의 DEPT를 사용한다', '전체 평균이 아니라 행마다 자기 부서의 평균과 비교한다. 평균과 같은 값은 통과하지 못한다.'],
+    explanation:
+      '상관 서브쿼리는 바깥 행마다 자기 부서의 평균을 구한다. 평균은 HR 500, IT 600, PR 600, QA 300이다. 이보다 큰 행은 C(700), E(900), I(400)이고 급여 내림차순으로 출력한다. B는 평균과 같고, 혼자인 G도 자기 급여가 곧 평균이라 빠진다. 전체 평균 500과 비교했다면 I 대신 G가 나온다.',
+    traceSteps: [
+      { line: 3, title: '부서별 평균', state: 'HR 500, IT 600, PR 600, QA 300' },
+      { line: 3, title: '자기 부서 평균보다 큰 행', state: 'C 700, E 900, I 400', note: 'B와 G는 평균과 같아 빠진다' },
+      { line: 6, title: '급여 내림차순', state: 'E 900 → C 700 → I 400' },
+    ],
+    tags: ['서브쿼리', '상관 서브쿼리', '집계 함수', 'ORDER BY', '최신기출경향'],
+  },
+  {
+    ...common,
+    id: 'sql-16',
+    subcategory: 'sql',
+    type: 'short-answer',
+    difficulty: 2,
+    title: 'CREATE DOMAIN과 이름 붙인 제약조건',
+    prompt: `다음은 등급 값을 A, B, C로 제한하는 자료형을 직접 정의하고, 이를 사용하는 MEMBER 테이블을 만드는 SQL문이다. ㉠~㉤에 들어갈 키워드를 차례로 쓰시오.
+
+- VALID_GRADE와 FK_TEAM은 나중에 삭제하거나 변경할 수 있도록 제약에 붙인 이름이다.
+- TNO는 TEAM 테이블의 TNO에 있는 값만 가질 수 있다.`,
+    code: {
+      language: 'sql',
+      content: `CREATE ( ㉠ ) GRADE_T CHAR(1) DEFAULT 'C'
+  ( ㉡ ) VALID_GRADE ( ㉢ ) (VALUE IN ('A', 'B', 'C'));
+
+CREATE TABLE MEMBER (
+  MNO INT PRIMARY KEY,
+  GRADE GRADE_T,
+  TNO INT,
+  ( ㉡ ) FK_TEAM ( ㉣ ) (TNO) ( ㉤ ) TEAM(TNO)
+);`,
+    },
+    answers: ['DOMAIN, CONSTRAINT, CHECK, FOREIGN KEY, REFERENCES'],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['D_____, C_________, C____, F______ K__, R_________', '㉠은 속성이 가질 수 있는 값의 범위를 뜻하는 용어이다. ㉡은 바로 뒤에 제약의 이름이 온다.'],
+    explanation:
+      'CREATE DOMAIN은 자료형, 기본값, 허용 범위를 묶어 새 자료형처럼 쓰게 한다. CONSTRAINT 뒤에는 제약의 이름을 쓰고, CHECK (VALUE IN (...))이 값의 범위를 검사한다. 외래키는 CONSTRAINT 이름 FOREIGN KEY (열) REFERENCES 테이블(열) 형식이다. 이름을 붙여 두면 ALTER TABLE ... DROP CONSTRAINT로 그 제약만 지울 수 있다.',
+    tags: ['CREATE DOMAIN', '제약조건', '외래키', '최신기출경향'],
+  },
+  {
+    ...common,
     id: 'db-01',
     subcategory: 'db-theory',
     type: 'short-answer',
@@ -575,5 +741,30 @@ SELECT ID, BAL FROM ACCT ORDER BY ID;`,
     explanation:
       '커밋하지 않은 변경이 디스크에 남으면 일부만 반영된 상태가 되므로 UNDO로 되돌려 원자성을 지킨다. 커밋했지만 디스크에 아직 쓰지 못한 변경은 REDO로 다시 적용하여 지속성을 지킨다. 나머지 특성인 일관성은 실행 전후의 데이터가 제약을 만족하는 것, 격리성은 동시에 실행되는 트랜잭션이 서로 끼어들지 못하는 것이다.',
     tags: ['트랜잭션', 'ACID', '회복', 'REDO', 'UNDO'],
+  },
+  {
+    ...common,
+    id: 'db-09',
+    subcategory: 'db-theory',
+    type: 'short-answer',
+    difficulty: 2,
+    title: '데이터베이스 설계 단계와 산출물',
+    prompt: `데이터베이스 설계는 요구조건 분석 뒤에 세 단계의 설계를 거쳐 구현으로 이어진다. 다음 작업과 산출물에 해당하는 설계 단계의 이름을 ㉠, ㉡, ㉢ 순서로 쓰시오.
+
+| 단계 | 하는 일과 산출물 |
+|------|------------------|
+| ㉠ | 저장 레코드의 형식, 인덱스와 접근 경로를 정해 성능을 높인다. |
+| ㉡ | DBMS의 종류와 관계없이 현실 세계를 개체와 관계로 추상화하여 E-R 다이어그램을 만든다. |
+| ㉢ | 목표 DBMS의 데이터 모델에 맞춰 릴레이션 스키마로 바꾸고 정규화한다. |`,
+    answers: [
+      '물리적 설계, 개념적 설계, 논리적 설계',
+      '물리적 설계|물리 설계|물리적|물리|physical, 개념적 설계|개념 설계|개념적|개념|conceptual, 논리적 설계|논리 설계|논리적|논리|logical',
+    ],
+    matchMode: 'keyword-all',
+    ordered: true,
+    hints: ['ㅁㄹㅈ, ㄱㄴㅈ, ㄴㄹㅈ', '표의 순서는 실제 진행 순서와 다르다. DBMS와 무관한 단계, 데이터 모델이 정해진 단계, 저장장치까지 고려하는 단계로 구분한다.'],
+    explanation:
+      '설계는 요구조건 분석, 개념적 설계, 논리적 설계, 물리적 설계, 구현 순서로 진행한다. 개념적 설계는 DBMS에 독립적인 E-R 모델을 만들고 트랜잭션 모델링을 함께 한다. 논리적 설계는 이를 릴레이션 스키마로 사상하고 정규화하며 트랜잭션 인터페이스를 정한다. 물리적 설계는 저장 구조, 인덱스, 접근 경로처럼 성능에 직접 영향을 주는 것을 정한다.',
+    tags: ['DB 설계', 'E-R 다이어그램', '정규화', '최신기출경향'],
   },
 ]

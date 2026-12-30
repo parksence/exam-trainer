@@ -175,7 +175,7 @@ export function DashboardView({
           tint="bg-violet-soft text-violet"
           icon={<Timer size={20} aria-hidden />}
           title="20문항 실전 모의고사"
-          detail={examInProgress ? '진행 중인 시험 이어 풀기' : '실제 출제 비율로 응시'}
+          detail={examInProgress ? '진행 중인 시험 이어 풀기' : '표준 또는 최신 경향 비중'}
           onClick={() => onOpenMock()}
         />
         <QuickAction

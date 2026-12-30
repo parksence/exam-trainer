@@ -103,7 +103,7 @@ describe('buildPracticeList', () => {
     expect(ids({ mode: 'wrong' })).toEqual(['sql-01'])
     expect(ids({ mode: 'bookmark' })).toEqual(['sql-02', 'net-01'])
     expect(ids({ mode: 'custom' })).toEqual([])
-    expect(ids({ mode: 'all', category: 'sql-db', subcategory: 'sql' })).toHaveLength(12)
+    expect(ids({ mode: 'all', category: 'sql-db', subcategory: 'sql' })).toHaveLength(16)
     expect(ids({ mode: 'srs' })[0]).toBe('sql-01')
     expect(ids({ mode: 'srs' })).not.toContain('sql-02')
   })
@@ -196,7 +196,7 @@ describe('문제 편집 폼', () => {
 
 describe('기타', () => {
   it('치트시트 검색은 맞는 행만 남긴다', () => {
-    expect(searchCheatsheets(CHEATSHEETS, '  ')).toHaveLength(9)
+    expect(searchCheatsheets(CHEATSHEETS, '  ')).toHaveLength(CHEATSHEETS.length)
     const [sheet, ...rest] = searchCheatsheets(CHEATSHEETS, 'https')
     expect(rest).toHaveLength(0)
     expect(sheet!.sections[0]!.table!.rows).toEqual([['HTTPS', '443', 'TCP']])

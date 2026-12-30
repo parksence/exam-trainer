@@ -86,6 +86,8 @@ describe('사이트맵과 정적 파일', () => {
   it('첫 화면, 목차, 치트시트 주소를 한 번씩 담는다', () => {
     const xml = renderSitemap(CHEATSHEETS)
     expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">')).toBe(true)
+    expect(xml.match(/<url>/g)).toHaveLength(12)
+    expect(xml).toContain(`${SITE}/cheatsheets/sheet-2027-trend/`)
     expect([...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1])).toEqual([
       `${SITE}/`,
       `${SITE}/cheatsheets/`,
