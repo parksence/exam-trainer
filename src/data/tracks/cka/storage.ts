@@ -79,6 +79,7 @@ EOF
 kubectl wait pvc/data --for=jsonpath='{.status.phase}'=Bound --timeout=60s
 kubectl delete pvc data
 # STATUS가 Released로 바뀌고 PV는 남아 있다
+kubectl wait pv/pv-data --for=jsonpath='{.status.phase}'=Released --timeout=60s
 kubectl get pv pv-data`,
     tags: ['PV', 'Reclaim Policy', '접근 모드'],
   },

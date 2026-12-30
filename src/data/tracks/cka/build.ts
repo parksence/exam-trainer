@@ -28,8 +28,10 @@ export type CkaRow = BaseRow &
     | { kind: 'short'; code?: { language: CodeLanguage; content: string } }
   )
 
+// 노드와 CoreDNS가 준비되기 전에는 파드 생성이 거부되거나 이름을 찾지 못한다.
 const LAB_START = `# 연습용 클러스터를 만들면 kubectl이 이 클러스터를 가리킨다
-kind create cluster --name cka-lab`
+kind create cluster --name cka-lab --wait 2m
+kubectl rollout status deployment/coredns -n kube-system`
 const LAB_END = 'kind delete cluster --name cka-lab'
 
 const docsRef = ([label, url, keywords]: Docs): DocsRef => ({ label, url, keywords })

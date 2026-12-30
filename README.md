@@ -59,12 +59,25 @@ pnpm dev
 |------|---------|
 | `pnpm test` | 채점, 복습, 저장 등 핵심 로직의 단위 테스트 |
 | `pnpm verify:questions` | 문제 정답과 데이터 형식 검증 |
+| `pnpm verify:cka-labs` | CKA 실습 스크립트 52개를 실제 kind 클러스터에서 실행해 검증 (수동 실행) |
 | `pnpm generate:index` | 첫 화면용 문제 인덱스 다시 만들기 |
 | `pnpm build` | 타입 검사 후 `dist`에 빌드하고 웹 요약집, `sitemap.xml`, 오프라인용 `sw.js` 생성 |
 
-`pnpm verify:questions`는 코드 문제 39개를 실제로 컴파일하고 실행해 정답과 비교하고, 코드 빈칸 문제 9개는 정답을 채운 코드를 실행해 기대 출력과 비교합니다. CKA의 YAML 빈칸은 정답을 채워 `yaml` 파서로 읽고 필수 필드를 확인하며, 명령 문제는 등록한 정답끼리 같은 명령으로 채점되는지 확인합니다. 실습 스크립트는 셸 문법만 검사하고 실행하지 않습니다. 고정 모의고사의 중복과 비율, 12개 주요항목의 매핑 누락도 확인합니다. C 컴파일러(`clang` 또는 `gcc`), JDK(`javac`, `java`), `python3`가 설치되어 있어야 합니다.
+`pnpm verify:questions`는 코드 문제 39개를 실제로 컴파일하고 실행해 정답과 비교하고, 코드 빈칸 문제 9개는 정답을 채운 코드를 실행해 기대 출력과 비교합니다. CKA의 YAML 빈칸은 정답을 채워 `yaml` 파서로 읽고 필수 필드를 확인하며, 명령 문제는 등록한 정답끼리 같은 명령으로 채점되는지 확인합니다. 실습 스크립트는 여기서 셸 문법만 검사합니다. 고정 모의고사의 중복과 비율, 12개 주요항목의 매핑 누락도 확인합니다. C 컴파일러(`clang` 또는 `gcc`), JDK(`javac`, `java`), `python3`가 설치되어 있어야 합니다.
 
 첫 화면은 제목과 태그만 담은 인덱스(`src/data/questions/indexData.ts`)로 그리고, 문제 본문은 따로 나눈 파일로 받습니다. 문제를 추가하거나 고쳤으면 `pnpm generate:index`를 실행하세요. 인덱스가 문제와 다르면 `pnpm verify:questions`가 실패합니다. 문제와 카드, 치트시트는 `src/data/tracks/loader.ts`가 지금 고른 트랙의 것만 받습니다.
+
+### CKA 실습 검증
+
+`pnpm verify:cka-labs`는 실습 스크립트 52개의 모든 명령을 실제 클러스터에서 실행하고, 일부러 실패하는 단계까지 출력이 설명과 같은지 확인합니다. YAML 문제는 정답을 채운 파일을 API 서버에 적용합니다. 실행 중인 Docker(메모리 4GB 이상)와 `kind` 0.24 이상, `kubectl`, `helm`이 필요하고, 이미지와 차트를 받으므로 인터넷에 연결되어 있어야 합니다. 시간이 걸려 CI에서는 실행하지 않습니다.
+
+```sh
+pnpm verify:cka-labs                        # 전체 실행
+pnpm verify:cka-labs cka-net-01 cka-ts-10   # 고른 실습만 실행
+pnpm verify:cka-labs --fresh                # 실습마다 클러스터를 새로 만들어 실행
+```
+
+`cka-lab`이라는 임시 클러스터를 만들고 끝나면 지웁니다. 같은 이름의 클러스터가 이미 있으면 실행하지 않습니다. 원래 쓰던 kubeconfig와 Helm 설정은 바꾸지 않습니다.
 
 `main`에 푸시하거나 풀 리퀘스트를 열면 GitHub Actions가 테스트, 문제 검증, 빌드를 모두 실행합니다.
 

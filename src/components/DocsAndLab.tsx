@@ -53,7 +53,7 @@ export function LocalLab({ script }: { script: string }) {
       </summary>
       <div className="space-y-2 border-t p-3">
         <p className="text-xs text-muted">
-          로컬 kind 또는 아래 온라인 클러스터(KodeKloud·Killercoda)에서 한 줄씩 실행해 보세요.
+          Docker가 실행 중이고 kind와 kubectl{/\bhelm /.test(script) && ', helm'}이 설치된 컴퓨터의 bash나 아래 온라인 클러스터(KodeKloud·Killercoda)에서 위에서부터 한 줄씩 실행해 보세요. 일부러 실패를 보여 주는 줄도 있습니다. 마지막 줄은 연습용 클러스터를 지웁니다.
         </p>
         <div className="flex flex-wrap gap-1.5">
           {EXTERNAL_LABS.map((lab) => (

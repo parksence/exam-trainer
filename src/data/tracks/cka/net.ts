@@ -4,7 +4,8 @@ const GATEWAY = 'https://gateway-api.sigs.k8s.io/guides/user-guides'
 const NETPOL = 'https://kubernetes.io/docs/concepts/services-networking/network-policies/'
 /** Gateway API의 CRD만 설치한다. 트래픽을 처리하려면 컨트롤러가 더 필요하다. */
 const GATEWAY_CRDS = `# Gateway API의 CRD를 설치한다
-kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml`
+kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml
+kubectl wait crd/gateways.gateway.networking.k8s.io crd/httproutes.gateway.networking.k8s.io --for=condition=Established --timeout=60s`
 
 /** 서비스와 네트워킹 12문항 (20%) */
 export const NET = buildQuestions('cka-net', [
@@ -43,11 +44,15 @@ spec:
     lab: `kubectl create namespace shop
 kubectl run db -n shop --image=postgres:16 --labels=app=db --env=POSTGRES_PASSWORD=lab --port=5432 --expose
 kubectl wait pod/db -n shop --for=condition=Ready --timeout=120s
-# 완성한 YAML을 netpol.yaml로 저장한 뒤 적용한다
+# 파드가 Ready여도 DB는 초기화가 끝나야 접속을 받는다
+kubectl exec db -n shop -- sh -c 'until pg_isready -h 127.0.0.1; do sleep 1; done'
+# 정책이 없을 때는 라벨이 없는 파드도 연결된다
+kubectl run before -n shop --rm --attach --restart=Never --image=busybox:1.36 -- nc -zv -w 3 db 5432
+# 완성한 YAML을 netpol.yaml로 저장한 뒤 적용한다. kind 0.24부터 기본 CNI가 정책을 지원한다
 kubectl apply -f netpol.yaml
 # 첫 번째는 연결되고, 라벨이 없는 두 번째는 시간 초과로 실패해야 한다
-kubectl run ok -n shop --rm -it --restart=Never --labels=role=frontend --image=busybox:1.36 -- nc -zv -w 3 db 5432
-kubectl run blocked -n shop --rm -it --restart=Never --image=busybox:1.36 -- nc -zv -w 3 db 5432`,
+kubectl run ok -n shop --rm --attach --restart=Never --labels=role=frontend --image=busybox:1.36 -- nc -zv -w 3 db 5432
+kubectl run blocked -n shop --rm --attach --restart=Never --image=busybox:1.36 -- nc -zv -w 3 db 5432`,
     tags: ['NetworkPolicy', 'podSelector', '네트워크 정책'],
   },
   {
@@ -86,11 +91,13 @@ spec:
     lab: `kubectl create namespace secure
 kubectl run web -n secure --image=nginx:1.27 --port=80 --expose
 kubectl wait pod/web -n secure --for=condition=Ready --timeout=120s
-# 완성한 YAML을 deny.yaml로 저장한 뒤 적용한다
+# 정책이 없을 때는 접속된다
+kubectl run before -n secure --rm --attach --restart=Never --image=busybox:1.36 -- wget -qO- -T 3 http://web
+# 완성한 YAML을 deny.yaml로 저장한 뒤 적용한다. kind 0.24부터 기본 CNI가 정책을 지원한다
 kubectl apply -f deny.yaml
 # 이름은 찾지만 접속은 시간 초과로 실패해야 한다
-kubectl run t1 -n secure --rm -it --restart=Never --image=busybox:1.36 -- nslookup web.secure.svc.cluster.local
-kubectl run t2 -n secure --rm -it --restart=Never --image=busybox:1.36 -- wget -qO- -T 3 http://web`,
+kubectl run t1 -n secure --rm --attach --restart=Never --image=busybox:1.36 -- nslookup web.secure.svc.cluster.local
+kubectl run t2 -n secure --rm --attach --restart=Never --image=busybox:1.36 -- wget -qO- -T 3 http://web`,
     tags: ['NetworkPolicy', 'Default Deny', '네트워크 정책'],
   },
   {
@@ -210,7 +217,7 @@ kubectl create deployment web -n shop --image=registry.k8s.io/e2e-test-images/ag
 kubectl rollout status deployment/web -n shop
 kubectl expose deployment web --name=web-svc --port=80 --target-port=8080 --type=NodePort -n shop
 kubectl get service web-svc -n shop
-kubectl run t1 -n shop --rm -it --restart=Never --image=busybox:1.36 -- wget -qO- -T 3 http://web-svc/hostname`,
+kubectl run t1 -n shop --rm --attach --restart=Never --image=busybox:1.36 -- wget -qO- -T 3 http://web-svc/hostname`,
     tags: ['Service', 'NodePort', 'kubectl expose'],
   },
   {
@@ -229,8 +236,8 @@ kubectl run t1 -n shop --rm -it --restart=Never --image=busybox:1.36 -- wget -qO
     lab: `kubectl create namespace prod
 kubectl create namespace dev
 kubectl create service clusterip db -n prod --tcp=5432:5432
-kubectl run t1 -n dev --rm -it --restart=Never --image=busybox:1.36 -- nslookup db.prod.svc.cluster.local
-kubectl run t2 -n dev --rm -it --restart=Never --image=busybox:1.36 -- cat /etc/resolv.conf`,
+kubectl run t1 -n dev --rm --attach --restart=Never --image=busybox:1.36 -- nslookup db.prod.svc.cluster.local
+kubectl run t2 -n dev --rm --attach --restart=Never --image=busybox:1.36 -- cat /etc/resolv.conf`,
     tags: ['CoreDNS', 'FQDN', 'Service'],
   },
   {

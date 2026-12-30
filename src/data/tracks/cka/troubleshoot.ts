@@ -22,8 +22,9 @@ export const TROUBLESHOOT = buildQuestions('cka-troubleshoot', [
     lab: `kubectl create namespace payments
 # 메시지를 남기고 바로 종료하는 컨테이너를 띄운다
 kubectl run api -n payments --image=busybox:1.36 -- sh -c 'echo db connection refused; exit 1'
-# RESTARTS가 1 이상이 되면 Ctrl+C로 멈춘다
-kubectl get pod api -n payments --watch
+# 다시 시작했다가 또 종료될 때까지 기다린다
+kubectl wait pod/api -n payments --for=jsonpath='{.status.containerStatuses[0].state.waiting.reason}'=CrashLoopBackOff --timeout=120s
+kubectl get pod api -n payments
 # 이 파드는 컨테이너가 하나이고 이름이 파드와 같은 api이다
 kubectl logs api -c api -n payments --previous`,
     tags: ['kubectl logs', 'CrashLoopBackOff', '트러블슈팅'],
@@ -73,7 +74,7 @@ spec:
         limits:
           memory: 32Mi
 EOF
-sleep 20
+kubectl wait pod/report --for=jsonpath='{.status.containerStatuses[0].lastState.terminated.reason}'=OOMKilled --timeout=120s
 kubectl describe pod report | grep -A 4 'Last State'`,
     tags: ['OOMKilled', '메모리 제한', '트러블슈팅'],
   },
@@ -135,7 +136,7 @@ spec:
               name: app-config
               key: LOG_LEVEL
 EOF
-sleep 15
+kubectl wait pod/api -n prod --for=jsonpath='{.status.containerStatuses[0].state.waiting.reason}'=CreateContainerConfigError --timeout=120s
 kubectl get pod api -n prod
 kubectl create configmap app-config --from-literal=LOG_LEVEL=info -n prod
 kubectl wait pod/api -n prod --for=condition=Ready --timeout=120s
@@ -173,6 +174,7 @@ worker-2  2                 1500m`,
     ],
     lab: `# 노드보다 큰 CPU를 요청해 Pending을 만든다
 kubectl run batch --image=nginx:1.27 --overrides='{"spec":{"containers":[{"name":"batch","image":"nginx:1.27","resources":{"requests":{"cpu":"500"}}}]}}'
+kubectl wait pod/batch --for=condition=PodScheduled=false --timeout=60s
 kubectl describe pod batch | tail -n 5
 # 노드의 할당 가능한 양과 이미 잡힌 요청을 비교한다
 kubectl describe node cka-lab-control-plane | grep -A 8 'Allocated resources'`,
@@ -192,6 +194,7 @@ kubectl describe node cka-lab-control-plane | grep -A 8 'Allocated resources'`,
       'nodeSelector는 노드의 라벨과 키와 값이 모두 같아야 통과한다. 라벨을 붙이면 스케줄러가 기다리던 파드를 다시 살펴 배치한다. 이미 다른 값의 라벨이 있으면 --overwrite가 필요하고, 라벨을 떼려면 disk-처럼 키 뒤에 빼기 기호를 붙인다. 지금 라벨은 kubectl get nodes --show-labels로 본다.',
     docs: ['Assign Pods to Nodes', 'https://kubernetes.io/docs/tasks/configure-pod-container/assign-pods-nodes/', 'add a label to a node nodeSelector'],
     lab: `kubectl run fast --image=nginx:1.27 --overrides='{"spec":{"nodeSelector":{"disk":"ssd"}}}'
+kubectl wait pod/fast --for=condition=PodScheduled=false --timeout=60s
 kubectl describe pod fast | tail -n 4
 kubectl label node cka-lab-control-plane disk=ssd
 kubectl wait pod/fast --for=condition=Ready --timeout=120s`,
@@ -216,6 +219,7 @@ kubectl wait pod/fast --for=condition=Ready --timeout=120s`,
     docs: ['Taints and Tolerations', 'https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/', 'kubectl taint nodes remove'],
     lab: `kubectl taint nodes cka-lab-control-plane maintenance=true:NoSchedule
 kubectl run web --image=nginx:1.27
+kubectl wait pod/web --for=condition=PodScheduled=false --timeout=60s
 kubectl describe pod web | tail -n 4
 kubectl taint nodes cka-lab-control-plane maintenance=true:NoSchedule-
 kubectl wait pod/web --for=condition=Ready --timeout=120s`,
@@ -318,7 +322,9 @@ spec:
         httpGet: { path: /ready, port: 80 }
 EOF
 kubectl expose pod web --port=80
-sleep 30
+# 컨테이너가 시작되고 프로브가 한 번 실패할 때까지 기다린다
+kubectl wait pod/web --for=jsonpath='{.status.phase}'=Running --timeout=120s
+sleep 15
 kubectl get pod web
 kubectl describe pod web | tail -n 3
 # 준비되지 않은 주소는 ready가 false로 나온다
@@ -352,8 +358,8 @@ kubectl get endpointslices -l kubernetes.io/service-name=web -o jsonpath='{.item
     ],
     lab: `# kind의 노드는 컨테이너이므로 docker exec로 접속한다
 docker exec cka-lab-control-plane systemctl disable --now kubelet
-# 40초쯤 지나면 NotReady가 된다
-sleep 60
+# 1분쯤 지나면 NotReady가 된다
+kubectl wait node/cka-lab-control-plane --for=condition=Ready=Unknown --timeout=180s
 kubectl get nodes
 docker exec cka-lab-control-plane systemctl enable --now kubelet
 kubectl wait node/cka-lab-control-plane --for=condition=Ready --timeout=120s`,
@@ -375,7 +381,7 @@ kubectl wait node/cka-lab-control-plane --for=condition=Ready --timeout=120s`,
     lab: `kubectl get pods -n kube-system -l k8s-app=kube-dns
 kubectl logs -n kube-system -l k8s-app=kube-dns
 kubectl get service kube-dns -n kube-system
-kubectl run dns-test --rm -it --restart=Never --image=busybox:1.36 -- nslookup kubernetes.default.svc.cluster.local`,
+kubectl run dns-test --rm --attach --restart=Never --image=busybox:1.36 -- nslookup kubernetes.default.svc.cluster.local`,
     tags: ['CoreDNS', 'DNS', 'kubectl logs'],
   },
   {
@@ -520,6 +526,7 @@ web-7c9-def  1/1     Running   0          app=web,tier=front,env=prod`,
       { line: 6, title: 'tier 비교', state: 'frontend ≠ front', note: '하나라도 다르면 파드를 고르지 않는다' },
     ],
     lab: `kubectl create deployment web --image=nginx:1.27
+kubectl rollout status deployment/web
 kubectl expose deployment web --port=80
 # selector를 일부러 틀리게 바꾼다
 kubectl patch service web -p '{"spec":{"selector":{"app":"web","tier":"frontend"}}}'
@@ -559,9 +566,9 @@ kubectl run orders -n shop --labels=app=orders --image=busybox:1.36 -- sh -c 'mk
 kubectl wait pod/orders -n shop --for=condition=Ready --timeout=120s
 # targetPort를 빼면 80으로 연결을 시도하므로 실패한다
 kubectl expose pod orders -n shop --port=80
-kubectl run t1 -n shop --rm -it --restart=Never --image=busybox:1.36 -- wget -qO- -T 3 http://orders
+kubectl run t1 -n shop --rm --attach --restart=Never --image=busybox:1.36 -- wget -qO- -T 3 http://orders
 kubectl patch service orders -n shop -p '{"spec":{"ports":[{"port":80,"targetPort":8080}]}}'
-kubectl run t2 -n shop --rm -it --restart=Never --image=busybox:1.36 -- wget -qO- -T 3 http://orders`,
+kubectl run t2 -n shop --rm --attach --restart=Never --image=busybox:1.36 -- wget -qO- -T 3 http://orders`,
     tags: ['Service', 'targetPort', '트러블슈팅'],
   },
   {

@@ -13,7 +13,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "generate:index": "node scripts/generate-question-index.mjs",
-    "verify:questions": "node scripts/verify-questions.mjs"
+    "verify:questions": "node scripts/verify-questions.mjs",
+    "verify:cka-labs": "node scripts/verify-cka-labs.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",

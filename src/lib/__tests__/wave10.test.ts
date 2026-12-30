@@ -47,8 +47,10 @@ describe('CKA 학습 자료', () => {
     const labs = questions.flatMap((q) => q.localLab ?? [])
     expect(labs.length).toBeGreaterThanOrEqual(30)
     for (const lab of labs) {
-      expect(lab).toContain('kind create cluster --name cka-lab\n')
+      expect(lab).toContain('kind create cluster --name cka-lab --wait 2m\n')
       expect(lab.endsWith('\nkind delete cluster --name cka-lab')).toBe(true)
+      // 입력을 기다리는 명령은 함께 붙여 넣은 다음 줄을 삼키고, --watch는 끝나지 않는다.
+      expect(lab).not.toMatch(/^kubectl (?:(?! -- ).)* (-it|-i|--watch|-w)( |$)/m)
     }
   })
 

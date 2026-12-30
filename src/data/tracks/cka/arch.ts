@@ -323,6 +323,8 @@ helm repo update
 helm upgrade --install metrics-server metrics-server/metrics-server --version 3.13.1 -n kube-system --set 'args={--kubelet-insecure-tls}'
 helm list -n kube-system
 kubectl rollout status deployment/metrics-server -n kube-system
+# 배포가 끝난 뒤 Metrics API가 등록될 때까지 조금 더 걸린다
+kubectl wait apiservice/v1beta1.metrics.k8s.io --for=condition=Available --timeout=120s
 kubectl top nodes`,
     tags: ['Helm', 'helm upgrade', '차트'],
   },

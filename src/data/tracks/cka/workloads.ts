@@ -200,6 +200,7 @@ spec:
     lab: `# 완성한 YAML을 cache.yaml로 저장한 뒤 적용한다
 kubectl apply -f cache.yaml
 # 라벨이 맞는 노드가 없어 Pending이다
+kubectl wait pod/cache --for=condition=PodScheduled=false --timeout=60s
 kubectl describe pod cache | tail -n 4
 # zone 라벨은 없어도 배치된다
 kubectl label node cka-lab-control-plane disk=nvme
@@ -247,6 +248,7 @@ kubectl apply -f agent.yaml
 kubectl rollout status daemonset/log-agent -n kube-system
 # 톨러레이션이 없는 파드는 Pending으로 남는다
 kubectl run web --image=nginx:1.27
+kubectl wait pod/web --for=condition=PodScheduled=false --timeout=60s
 kubectl get pods -A -o wide | grep -E 'log-agent|web'`,
     tags: ['DaemonSet', '톨러레이션', '스케줄링'],
   },
