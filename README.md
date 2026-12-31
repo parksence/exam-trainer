@@ -1,5 +1,11 @@
 # IT 자격증 합격 트레이너
 
+<p align="center">
+  <a href="https://exam.hjparkk.com">
+    <img src="docs/preview-desktop.png" alt="IT 자격증 합격 트레이너 대시보드 화면" width="100%">
+  </a>
+</p>
+
 정보처리기사 실기와 필기, CKA를 준비하는 웹 학습 도구입니다. 설치나 가입 없이 https://exam.hjparkk.com 에서 바로 쓸 수 있습니다.
 
 문제 258문항(실기 118, 필기 80, CKA 60), 암기 카드 156장, 치트시트 19개가 들어 있습니다.
